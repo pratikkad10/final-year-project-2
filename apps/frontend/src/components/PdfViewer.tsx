@@ -1,0 +1,208 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import * as pdfjsLib from 'pdfjs-dist';
+import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { ChevronLeft, ChevronRight, Download, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Alert } from '@/components/ui/card';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
+
+interface HighlightRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface Props {
+  url: string;
+  page: number;
+  onPageChange: (page: number) => void;
+  highlight?: string;
+  fileName?: string;
+}
+
+/**
+ * Canvas PDF viewer. The highlight overlay is a best-effort word-level match of
+ * the cited excerpt on the page; the exact passage text is always shown in the
+ * evidence panel by the caller, so the citation remains readable either way.
+ */
+export function PdfViewer({ url, page, onPageChange, highlight, fileName }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [doc, setDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
+  const [numPages, setNumPages] = useState(0);
+  const [scale, setScale] = useState(1.15);
+  const [rects, setRects] = useState<HighlightRect[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const task = pdfjsLib.getDocument({ url, withCredentials: false });
+    task.promise
+      .then((loaded) => {
+        if (cancelled) {
+          void loaded.destroy();
+          return;
+        }
+        setDoc(loaded);
+        setNumPages(loaded.numPages);
+        if (page > loaded.numPages) onPageChange(1);
+      })
+      .catch(() => {
+        // pdf.js messages describe internals; show copy that helps instead.
+        if (!cancelled) setError('This document could not be displayed. Try downloading it instead.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      void task.destroy();
+    };
+  }, [url, page, onPageChange]);
+
+  useEffect(() => {
+    if (!doc) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const safePage = Math.min(Math.max(page, 1), doc.numPages);
+        const pdfPage = await doc.getPage(safePage);
+        if (cancelled) return;
+        const viewport = pdfPage.getViewport({ scale });
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ratio = window.devicePixelRatio || 1;
+        canvas.width = Math.floor(viewport.width * ratio);
+        canvas.height = Math.floor(viewport.height * ratio);
+        canvas.style.width = `${viewport.width}px`;
+        canvas.style.height = `${viewport.height}px`;
+        const context = canvas.getContext('2d');
+        if (!context) return;
+        await pdfPage.render({
+          canvasContext: context,
+          viewport,
+          transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
+        }).promise;
+        if (cancelled) return;
+
+        const words = new Set(
+          (highlight ?? '')
+            .toLowerCase()
+            .match(/[a-z0-9]{5,}/g)
+            ?.slice(0, 250) ?? [],
+        );
+        if (words.size === 0) {
+          setRects([]);
+          return;
+        }
+        const content = await pdfPage.getTextContent();
+        const next: HighlightRect[] = [];
+        for (const item of content.items) {
+          if (!('str' in item) || !('transform' in item)) continue;
+          const text = String(item.str).toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (text.length < 5 || !words.has(text)) continue;
+          const transform = pdfjsLib.Util.transform(viewport.transform, item.transform);
+          const height = (item.height || 10) * scale;
+          next.push({
+            left: transform[4],
+            top: transform[5] - height,
+            width: (item.width || 10) * scale,
+            height: height * 1.3,
+          });
+        }
+        if (!cancelled) setRects(next);
+      } catch (err) {
+        if (!cancelled) setError('This page could not be drawn. Try another page or download the file.');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, page, scale, highlight]);
+
+  const go = useCallback(
+    (target: number) => {
+      if (!numPages) return;
+      onPageChange(Math.min(Math.max(target, 1), numPages));
+    },
+    [numPages, onPageChange],
+  );
+
+  return (
+    <div className="flex min-h-0 flex-col rounded-lg border border-border bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+        <Button variant="outline" size="icon-sm" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous PDF page">
+          <ChevronLeft />
+        </Button>
+        <span className="min-w-[92px] text-center text-[12px] text-muted-foreground">
+          Page
+          <input
+            type="number"
+            value={page}
+            min={1}
+            max={numPages || 1}
+            onChange={(event) => go(Number(event.target.value))}
+            className="mx-1.5 w-12 rounded border border-border bg-card px-1 py-0.5 text-center text-[12px] text-foreground"
+            aria-label="PDF page number"
+          />
+          of {numPages || '—'}
+        </span>
+        <Button variant="outline" size="icon-sm" onClick={() => go(page + 1)} disabled={page >= numPages} aria-label="Next PDF page">
+          <ChevronRight />
+        </Button>
+        <div className="mx-1 h-5 w-px bg-border" />
+        <Button variant="ghost" size="icon-sm" onClick={() => setScale((value) => Math.max(0.6, value - 0.15))} aria-label="Zoom out">
+          <ZoomOut />
+        </Button>
+        <span className="w-10 text-center text-[11px] text-muted-foreground">{Math.round(scale * 100)}%</span>
+        <Button variant="ghost" size="icon-sm" onClick={() => setScale((value) => Math.min(2.5, value + 0.15))} aria-label="Zoom in">
+          <ZoomIn />
+        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          {highlight ? (
+            <span className="hidden text-[11px] text-muted-foreground sm:block">Cited excerpt highlighted</span>
+          ) : null}
+          <Button variant="outline" size="sm" asChild>
+            <a href={url} download={fileName ?? 'judgment.pdf'} target="_blank" rel="noreferrer">
+              <Download /> PDF
+            </a>
+          </Button>
+        </div>
+      </div>
+
+      <div ref={wrapRef} className="relative max-h-[70vh] overflow-auto bg-zinc-100 p-3 dark:bg-zinc-950">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" /> Loading judgment…
+          </div>
+        ) : null}
+        {error ? (
+          <div className="p-4">
+            <Alert variant="danger" title="PDF unavailable">
+              {error}
+            </Alert>
+          </div>
+        ) : null}
+        <div className="pdf-canvas-wrap relative mx-auto w-fit">
+          <canvas ref={canvasRef} className="rounded-sm bg-white shadow-sm" />
+          <div className="pointer-events-none absolute inset-0">
+            {rects.map((rect, index) => (
+              <span
+                key={index}
+                className="absolute rounded-[1px] bg-amber-300/45 ring-1 ring-amber-400/60 dark:bg-amber-400/30"
+                style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

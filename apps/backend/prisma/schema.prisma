@@ -1,0 +1,850 @@
+// Legal Research Assistant - PostgreSQL schema
+// Vector storage: DocumentChunk.embedding is managed with raw SQL (pgvector).
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  RESEARCHER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+  DEACTIVATED
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum OAuthProvider {
+  GOOGLE
+  MICROSOFT
+}
+
+enum DocumentStatus {
+  PENDING
+  UPLOADED
+  QUEUED
+  PROCESSING
+  OCR_REQUIRED
+  PROCESSED
+  FAILED
+  ARCHIVED
+}
+
+enum JobStatus {
+  QUEUED
+  ACTIVE
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum JobStage {
+  QUEUED
+  UPLOAD
+  VALIDATION
+  HASHING
+  STORAGE
+  EXTRACTION
+  OCR
+  CLEANING
+  PAGE_MAPPING
+  PARAGRAPH_MAPPING
+  METADATA
+  CHUNKING
+  EMBEDDING
+  INDEXING
+  COMPLETE
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum MessageStatus {
+  PENDING
+  STREAMING
+  COMPLETE
+  FAILED
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+  COMPLETED
+}
+
+enum ProviderKind {
+  LLM
+  EMBEDDING
+  RERANKER
+}
+
+enum ProviderHealth {
+  UNKNOWN
+  HEALTHY
+  DEGRADED
+  UNAVAILABLE
+}
+
+enum EntityType {
+  COURT
+  JUDGE
+  PARTY
+  ACT
+  SECTION
+  LEGAL_PROVISION
+  CASE_REFERENCE
+  DATE
+  STATUTE
+  OTHER
+}
+
+enum RelationshipType {
+  CITES
+  RELIES_ON
+  DISTINGUISHES
+  OVERRULES
+  FOLLOWS
+  MENTIONS
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+}
+
+enum AIUsageKind {
+  CHAT
+  SUMMARY
+  COMPARISON
+  ENTITY
+  TIMELINE
+  EMBEDDING
+  RERANK
+  SEARCH
+}
+
+model User {
+  id               String     @id @default(uuid()) @db.Uuid
+  email            String     @unique
+  // Null when the account was created through an identity provider and has no password yet.
+  passwordHash     String?
+  fullName         String
+  role             Role       @default(USER)
+  status           UserStatus @default(ACTIVE)
+  emailVerifiedAt  DateTime?
+  avatarUrl        String?
+  organizationId   String?    @db.Uuid
+  lastLoginAt      DateTime?
+  twoFactorEnabled Boolean    @default(false)
+  twoFactorSecretCiphertext String?
+  twoFactorConfirmedAt      DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  deletedAt        DateTime?
+
+  organization             Organization?             @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  linkedAccounts           LinkedAccount[]
+  twoFactorRecoveryCodes   TwoFactorRecoveryCode[]
+  twoFactorChallenges      TwoFactorChallenge[]
+  memberships              OrganizationMember[]
+  refreshTokens            RefreshToken[]
+  emailVerificationTokens  EmailVerificationToken[]
+  passwordResetTokens      PasswordResetToken[]
+  documents                Document[]                @relation("DocumentOwner")
+  collections              Collection[]
+  tags                     Tag[]
+  researchProjects         ResearchProject[]
+  savedCitations           SavedCitation[]
+  researchNotes            ResearchNote[]
+  chatSessions             ChatSession[]
+  notifications            Notification[]
+  auditLogs                AuditLog[]                @relation("AuditActor")
+  searchQueries            SearchQuery[]
+  aiUsageLogs              AIUsageLog[]
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([role])
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members   OrganizationMember[]
+  documents Document[]
+  users     User[]
+}
+
+model OrganizationMember {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  userId         String   @db.Uuid
+  role           OrgRole  @default(MEMBER)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+model Permission {
+  id          String          @id @default(uuid()) @db.Uuid
+  code        String          @unique
+  description String
+  roleLinks   RolePermission[]
+}
+
+model RolePermission {
+  role         Role
+  permissionId String @db.Uuid
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([role, permissionId])
+}
+
+/// An external identity (Google / Microsoft) linked to a local account.
+model LinkedAccount {
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @db.Uuid
+  provider          OAuthProvider
+  providerAccountId String
+  email             String
+  displayName       String?
+  avatarUrl         String?
+  lastLoginAt       DateTime?
+  createdAt         DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
+  @@index([userId])
+}
+
+/// Single-use TOTP recovery codes, stored only as SHA-256 hashes.
+model TwoFactorRecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  codeHash  String    @unique
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Short-lived ticket issued after a password/OAuth check when a second factor is required.
+model TwoFactorChallenge {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique
+  attempts   Int       @default(0)
+  maxAttempts Int      @default(5)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @db.Uuid
+  tokenHash         String    @unique
+  familyId          String    @db.Uuid
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  replacedByTokenId String?   @db.Uuid
+  userAgent         String?
+  ipAddress         String?
+  createdAt         DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Case {
+  id             String    @id @default(uuid()) @db.Uuid
+  title          String
+  courtName      String?
+  courtType      String?
+  caseNumber     String?
+  decisionDate   DateTime?
+  judges         String[]
+  parties        String[]
+  citationString String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  documents Document[]
+
+  @@index([courtName])
+  @@index([caseNumber])
+  @@index([decisionDate])
+}
+
+model Document {
+  id                 String         @id @default(uuid()) @db.Uuid
+  ownerId            String         @db.Uuid
+  organizationId     String?        @db.Uuid
+  caseId             String?        @db.Uuid
+  title              String
+  originalFileName   String
+  storageKey         String
+  mimeType           String         @default("application/pdf")
+  fileSize           Int
+  fileHash           String
+  pageCount          Int            @default(0)
+  status             DocumentStatus @default(PENDING)
+  processingError    String?
+  summary            Json?
+  keyIssues          String[]       @default([])
+  decision           String?
+  duplicateOfId      String?        @db.Uuid
+  uploadedAt         DateTime       @default(now())
+  processedAt        DateTime?
+  archivedAt         DateTime?
+  deletedAt          DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  owner                  User                      @relation("DocumentOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  organization           Organization?             @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  caseRef                Case?                     @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  duplicateOf            Document?                 @relation("DuplicateOf", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates             Document[]                @relation("DuplicateOf")
+  versions               DocumentVersion[]
+  metadata               DocumentMetadata?
+  pages                  DocumentPage[]
+  chunks                 DocumentChunk[]
+  processingJobs         DocumentProcessingJob[]
+  collectionItems        CollectionDocument[]
+  tags                   DocumentTag[]
+  researchProjectLinks   ResearchProjectDocument[]
+  savedCitations         SavedCitation[]
+  chatSessionLinks       ChatSessionDocument[]
+  legalEntities          LegalEntity[]
+  timelineEvents         LegalTimelineEvent[]
+  relationshipsFrom      CaseRelationship[]        @relation("RelationshipSource")
+  relationshipsTo        CaseRelationship[]        @relation("RelationshipTarget")
+  aiUsageLogs            AIUsageLog[]
+
+  @@index([ownerId, status])
+  @@index([ownerId, uploadedAt])
+  @@index([caseId])
+  @@index([fileHash])
+  @@index([deletedAt])
+}
+
+model DocumentVersion {
+  id         String   @id @default(uuid()) @db.Uuid
+  documentId String   @db.Uuid
+  version    Int
+  storageKey String
+  fileHash   String
+  fileSize   Int
+  createdAt  DateTime @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version])
+}
+
+model DocumentMetadata {
+  id                 String    @id @default(uuid()) @db.Uuid
+  documentId         String    @unique @db.Uuid
+  court              String?
+  caseNumber         String?
+  decisionDate       DateTime?
+  judges             String[]  @default([])
+  petitioners        String[]  @default([])
+  respondents        String[]  @default([])
+  advocates           String[] @default([])
+  acts               String[]  @default([])
+  sections           String[]  @default([])
+  keywords           String[]  @default([])
+  extractionProvider String?
+  raw                Json?
+  extractedAt        DateTime  @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model DocumentPage {
+  id        String  @id @default(uuid()) @db.Uuid
+  documentId String @db.Uuid
+  pageNumber Int
+  text       String
+  charCount  Int
+  needsOcr   Boolean @default(false)
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, pageNumber])
+  @@index([documentId])
+}
+
+model DocumentChunk {
+  id                 String                       @id @default(uuid()) @db.Uuid
+  documentId         String                       @db.Uuid
+  pageNumber         Int
+  paragraphIndex     Int?
+  chunkIndex         Int
+  text               String
+  charCount          Int
+  tokenCount         Int
+  embedding          Unsupported("vector(1536)")?
+  embeddingModel     String?
+  embeddingDimensions Int?
+  embeddingCreatedAt DateTime?
+  createdAt          DateTime                     @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, chunkIndex])
+  @@index([documentId, pageNumber])
+  @@index([embeddingModel])
+}
+
+model DocumentProcessingJob {
+  id          String     @id @default(uuid()) @db.Uuid
+  documentId  String     @db.Uuid
+  bullJobId   String?
+  status      JobStatus  @default(QUEUED)
+  stage       JobStage   @default(UPLOAD)
+  progress    Int        @default(0)
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(3)
+  error       String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  document Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  logs     ProcessingLog[]
+
+  @@index([documentId, createdAt])
+  @@index([status])
+  @@index([stage])
+}
+
+model ProcessingLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  jobId     String   @db.Uuid
+  level     String   @default("info")
+  message   String
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  job DocumentProcessingJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, createdAt])
+}
+
+model Collection {
+  id          String   @id @default(uuid()) @db.Uuid
+  ownerId     String   @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner     User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  documents CollectionDocument[]
+
+  @@unique([ownerId, name])
+  @@index([ownerId])
+}
+
+model CollectionDocument {
+  collectionId String   @db.Uuid
+  documentId   String   @db.Uuid
+  addedAt      DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  document   Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, documentId])
+  @@index([documentId])
+}
+
+model Tag {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @db.Uuid
+  name      String
+  color     String   @default("#2563eb")
+  createdAt DateTime @default(now())
+
+  owner     User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  documents DocumentTag[]
+
+  @@unique([ownerId, name])
+}
+
+model DocumentTag {
+  documentId String @db.Uuid
+  tagId      String @db.Uuid
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([documentId, tagId])
+  @@index([tagId])
+}
+
+model ResearchProject {
+  id          String        @id @default(uuid()) @db.Uuid
+  ownerId     String        @db.Uuid
+  name        String
+  description String?
+  question    String?
+  status      ProjectStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  owner          User                      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  documents      ResearchProjectDocument[]
+  notes          ResearchNote[]
+  savedCitations SavedCitation[]
+
+  @@index([ownerId, status])
+}
+
+model ResearchProjectDocument {
+  projectId  String   @db.Uuid
+  documentId String   @db.Uuid
+  addedAt    DateTime @default(now())
+
+  project  ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, documentId])
+  @@index([documentId])
+}
+
+model SavedCitation {
+  id              String   @id @default(uuid()) @db.Uuid
+  ownerId         String   @db.Uuid
+  projectId       String?  @db.Uuid
+  documentId      String   @db.Uuid
+  chunkId         String?  @db.Uuid
+  pageNumber      Int?
+  paragraphNumber Int?
+  excerpt         String
+  note            String?
+  createdAt       DateTime @default(now())
+
+  owner    User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  project  ResearchProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  document Document         @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, createdAt])
+  @@index([projectId])
+}
+
+model ResearchNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @db.Uuid
+  projectId String?  @db.Uuid
+  title     String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner   User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  project ResearchProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, updatedAt])
+  @@index([projectId])
+}
+
+model ChatSession {
+  id          String   @id @default(uuid()) @db.Uuid
+  ownerId     String   @db.Uuid
+  title       String   @default("New conversation")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner     User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+  documents ChatSessionDocument[]
+
+  @@index([ownerId, updatedAt])
+}
+
+model ChatSessionDocument {
+  sessionId  String @db.Uuid
+  documentId String @db.Uuid
+  addedAt    DateTime @default(now())
+
+  session  ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  document Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, documentId])
+  @@index([documentId])
+}
+
+model ChatMessage {
+  id               String        @id @default(uuid()) @db.Uuid
+  sessionId        String        @db.Uuid
+  role             ChatRole
+  content          String
+  status           MessageStatus @default(COMPLETE)
+  provider         String?
+  model            String?
+  promptTokens     Int?
+  completionTokens Int?
+  latencyMs        Int?
+  error            String?
+  createdAt        DateTime      @default(now())
+
+  session   ChatSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  citations MessageCitation[]
+
+  @@index([sessionId, createdAt])
+}
+
+model MessageCitation {
+  id              String   @id @default(uuid()) @db.Uuid
+  messageId       String   @db.Uuid
+  chunkId         String?  @db.Uuid
+  documentId      String   @db.Uuid
+  pageNumber      Int?
+  paragraphNumber Int?
+  excerpt         String
+  verified        Boolean  @default(false)
+  rank            Int?
+  createdAt       DateTime @default(now())
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([chunkId])
+}
+
+model LegalEntity {
+  id              String     @id @default(uuid()) @db.Uuid
+  documentId      String     @db.Uuid
+  type            EntityType
+  value           String
+  normalizedValue String?
+  pageNumber      Int?
+  paragraphNumber Int?
+  confidence      Float?
+  metadata        Json?
+  createdAt       DateTime   @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, type])
+  @@index([value])
+}
+
+model CaseRelationship {
+  id              String           @id @default(uuid()) @db.Uuid
+  sourceDocumentId String          @db.Uuid
+  targetDocumentId String?         @db.Uuid
+  citedCaseName   String
+  citedCaseNumber String?
+  relationshipType RelationshipType @default(CITES)
+  pageNumber      Int?
+  evidenceExcerpt String?
+  confidence      Float?
+  createdAt       DateTime         @default(now())
+
+  sourceDocument Document  @relation("RelationshipSource", fields: [sourceDocumentId], references: [id], onDelete: Cascade)
+  targetDocument Document? @relation("RelationshipTarget", fields: [targetDocumentId], references: [id], onDelete: SetNull)
+
+  @@index([sourceDocumentId])
+  @@index([targetDocumentId])
+}
+
+model LegalTimelineEvent {
+  id              String    @id @default(uuid()) @db.Uuid
+  documentId      String    @db.Uuid
+  eventDate       DateTime?
+  dateText        String?
+  description     String
+  pageNumber      Int?
+  sourceExcerpt   String?
+  createdAt       DateTime  @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, eventDate])
+}
+
+model AIProvider {
+  id               String         @id @default(uuid()) @db.Uuid
+  name             String         @unique
+  kind             ProviderKind
+  baseUrl          String?
+  model            String?
+  apiKeyCiphertext String?
+  health           ProviderHealth @default(UNKNOWN)
+  lastCheckedAt    DateTime?
+  enabled          Boolean        @default(true)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  models AIModelConfiguration[]
+}
+
+model AIModelConfiguration {
+  id          String       @id @default(uuid()) @db.Uuid
+  providerId  String       @db.Uuid
+  kind        ProviderKind
+  model       String
+  dimensions  Int?
+  isDefault   Boolean      @default(false)
+  enabled     Boolean      @default(true)
+  temperature Float?
+  maxTokens   Int?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  provider AIProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, kind, model])
+}
+
+model AIUsageLog {
+  id               String      @id @default(uuid()) @db.Uuid
+  userId           String?     @db.Uuid
+  documentId       String?     @db.Uuid
+  kind             AIUsageKind
+  provider         String
+  model            String
+  promptTokens     Int         @default(0)
+  completionTokens Int         @default(0)
+  totalTokens      Int         @default(0)
+  latencyMs        Int         @default(0)
+  success          Boolean     @default(true)
+  error            String?
+  createdAt        DateTime    @default(now())
+
+  user     User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  document Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([documentId])
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType @default(INFO)
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorId      String?  @db.Uuid
+  action       String
+  resourceType String
+  resourceId   String?
+  ip           String?
+  userAgent    String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([action])
+}
+
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt
+  updatedById String?  @db.Uuid
+}
+
+model SearchQuery {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  query       String
+  mode        String
+  filters     Json?
+  resultCount Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}

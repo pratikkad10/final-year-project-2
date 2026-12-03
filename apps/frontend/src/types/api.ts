@@ -1,0 +1,345 @@
+export type Role = 'USER' | 'RESEARCHER' | 'ADMIN' | 'SUPER_ADMIN';
+
+export type DocumentStatus =
+  | 'PENDING'
+  | 'UPLOADED'
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'OCR_REQUIRED'
+  | 'PROCESSED'
+  | 'FAILED'
+  | 'ARCHIVED';
+
+export interface User {
+  id: string;
+  email: string;
+  fullName: string;
+  role: Role;
+  status: string;
+  avatarUrl: string | null;
+  emailVerified: boolean;
+  emailVerifiedAt: string | null;
+  createdAt: string;
+  permissions: string[];
+  twoFactorEnabled: boolean;
+  hasPassword: boolean;
+  oauthProviders: Array<'GOOGLE' | 'MICROSOFT'>;
+  organization?: { id: string; name: string; slug: string } | null;
+  counts?: { documents: number; chatSessions: number; researchProjects: number };
+  lastLoginAt?: string | null;
+  linkedAccounts?: Array<{ provider: 'GOOGLE' | 'MICROSOFT'; email: string; lastLoginAt: string | null }>;
+}
+
+export interface DocumentMetadata {
+  court: string | null;
+  caseNumber: string | null;
+  decisionDate: string | null;
+  judges: string[];
+  petitioners: string[];
+  respondents: string[];
+  advocates: string[];
+  acts: string[];
+  sections: string[];
+  keywords: string[];
+  extractionProvider: string | null;
+  extractedAt: string;
+}
+
+export interface ProcessingJobSummary {
+  id: string;
+  status: 'QUEUED' | 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  stage: string;
+  progress: number;
+  error: string | null;
+  attempts: number;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface DocumentSummary {
+  id: string;
+  title: string;
+  originalFileName: string;
+  fileSize: number;
+  mimeType: string;
+  pageCount: number;
+  status: DocumentStatus;
+  processingError: string | null;
+  summary: unknown | null;
+  keyIssues: string[];
+  decision: string | null;
+  uploadedAt: string;
+  processedAt: string | null;
+  archivedAt: string | null;
+  duplicateOfId: string | null;
+  metadata: DocumentMetadata | null;
+  case: {
+    id: string;
+    title: string;
+    courtName: string | null;
+    caseNumber: string | null;
+    decisionDate: string | null;
+    judges: string[];
+    parties: string[];
+  } | null;
+  tags: Array<{ id: string; name: string; color: string }>;
+  latestJob: ProcessingJobSummary | null;
+  chunkCount: number;
+  pageTextCount: number;
+}
+
+export interface ProcessingLogItem {
+  id: string;
+  level: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface DocumentDetail extends DocumentSummary {
+  jobs: Array<ProcessingJobSummary & { logs: ProcessingLogItem[] }>;
+  related: DocumentSummary[];
+}
+
+export interface Pagination {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrev: boolean;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  pagination: Pagination;
+}
+
+export interface CitationItem {
+  chunkId: string | null;
+  documentId: string;
+  documentTitle?: string;
+  caseName?: string | null;
+  court?: string | null;
+  caseNumber?: string | null;
+  decisionDate?: string | null;
+  pageNumber: number | null;
+  paragraphNumber: number | null;
+  excerpt: string;
+  verified?: boolean;
+  rank?: number;
+  id?: string;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  role: 'USER' | 'ASSISTANT' | 'SYSTEM';
+  content: string;
+  status: 'PENDING' | 'STREAMING' | 'COMPLETE' | 'FAILED';
+  provider: string | null;
+  model: string | null;
+  latencyMs: number | null;
+  error: string | null;
+  createdAt: string;
+  citations: CitationItem[];
+}
+
+export interface ChatSessionSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  documentCount: number;
+  lastMessage: string | null;
+}
+
+export interface ChatSessionDetail {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  documents: Array<{ id: string; title: string; status: DocumentStatus }>;
+  messages: ChatMessageItem[];
+}
+
+export interface SearchResult {
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  court: string | null;
+  caseNumber: string | null;
+  decisionDate: string | null;
+  pageNumber: number;
+  paragraphNumber: number | null;
+  excerpt: string;
+  score: number;
+  denseRank: number | null;
+  keywordRank: number | null;
+  pageCount: number | null;
+}
+
+export interface SearchResponse {
+  searchId: string;
+  query: string;
+  mode: string;
+  results: SearchResult[];
+  pagination: Pagination;
+  retrieval: { denseUsed: boolean; keywordUsed: boolean; phraseUsed: boolean; notes: string[] };
+}
+
+export interface SearchHistoryItem {
+  id: string;
+  query: string;
+  mode: string;
+  resultCount: number;
+  createdAt: string;
+  filters: Record<string, unknown> | null;
+}
+
+export interface DashboardData {
+  documents: {
+    total: number;
+    processed: number;
+    processing: number;
+    failed: number;
+    ocrRequired: number;
+    archived: number;
+    pending: number;
+    byStatus: Record<string, number>;
+  };
+  research: { queries: number; chatQuestions: number; total: number };
+  storage: { bytesUsed: number; documents: number };
+  usage: { tokensUsed: number; tokenLimit: number; calls: number };
+  recentDocuments: Array<{
+    id: string;
+    title: string;
+    status: DocumentStatus;
+    court: string | null;
+    decisionDate: string | null;
+    uploadedAt: string;
+    pageCount: number;
+  }>;
+  projects: Array<{
+    id: string;
+    name: string;
+    status: string;
+    updatedAt: string;
+    documentCount: number;
+    citationCount: number;
+    noteCount: number;
+  }>;
+  recentActivity: Array<{
+    id: string;
+    action: string;
+    resourceType: string;
+    resourceId: string | null;
+    createdAt: string;
+  }>;
+  processingActivity: Array<{ date: string; uploaded: number; processed: number; failed: number }>;
+  ai: {
+    available: boolean;
+    providers: {
+      llm: { provider: string; model: string | null; configured: boolean; devProvider: boolean };
+      embedding: { provider: string; model: string | null; configured: boolean; dimensions: number; devProvider: boolean };
+      reranker: { provider: string; configured: boolean };
+      notes: string[];
+    } | null;
+  };
+  queue: { ok: boolean; waiting: number; active: number; failed: number };
+  unreadNotifications: number;
+}
+
+export interface SummaryPayload {
+  caseOverview: string;
+  parties: string;
+  facts: string;
+  legalIssues: string[];
+  arguments: string;
+  provisions: string[];
+  reasoning: string;
+  decision: string;
+  observations: string[];
+}
+
+export interface SummaryResponse extends SummaryPayload {
+  citations: CitationItem[];
+  insufficientEvidence: boolean;
+  provider: string;
+  model: string;
+  generatedAt: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  question: string | null;
+  status: 'ACTIVE' | 'ARCHIVED' | 'COMPLETED';
+  documentCount: number;
+  noteCount: number;
+  citationCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ResearchNote {
+  id: string;
+  title: string;
+  content: string;
+  projectId: string | null;
+  project?: { id: string; name: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavedCitation {
+  id: string;
+  documentId: string;
+  documentTitle: string;
+  court?: string | null;
+  caseNumber?: string | null;
+  chunkId: string | null;
+  pageNumber: number | null;
+  paragraphNumber: number | null;
+  excerpt: string;
+  note: string | null;
+  projectId?: string | null;
+  projectName?: string | null;
+  createdAt: string;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  description: string | null;
+  documentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Tag {
+  id: string;
+  name: string;
+  color: string;
+  documentCount: number;
+}
+
+export interface NotificationItem {
+  id: string;
+  type: 'INFO' | 'SUCCESS' | 'WARNING' | 'ERROR';
+  title: string;
+  body: string;
+  link: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminStats {
+  users: { total: number; byStatus: Record<string, number> };
+  documents: { total: number; byStatus: Record<string, number>; chunks: number; bytesUsed: number };
+  jobs: { total: number; byStatus: Record<string, number> };
+  research: { searches: number; chatQuestions: number };
+  ai: { totalTokens: number };
+  storage: { totalObjects: number; totalBytes: number } | null;
+}
