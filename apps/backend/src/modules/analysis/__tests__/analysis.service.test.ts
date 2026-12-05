@@ -6,13 +6,21 @@ const judgmentComparisonCount = vi.fn();
 const judgmentComparisonFindFirst = vi.fn();
 const judgmentComparisonDeleteMany = vi.fn();
 const documentFindMany = vi.fn();
+const documentFindFirst = vi.fn();
+const legalTimelineFindMany = vi.fn();
+const legalTimelineDeleteMany = vi.fn();
+const legalTimelineCreateMany = vi.fn();
+const aiUsageFindFirst = vi.fn();
+const prismaTransaction = vi.fn();
 
 const assertOwnedDocuments = vi.fn();
 const sampleDocumentEvidence = vi.fn();
+const listAllDocumentEvidence = vi.fn();
 const verifyCitations = vi.fn();
 const logAIUsage = vi.fn();
 const aiCompare = vi.fn();
 const aiStreamCompare = vi.fn();
+const aiTimeline = vi.fn();
 
 vi.mock('../../../config/prisma', () => ({
   prisma: {
@@ -25,13 +33,24 @@ vi.mock('../../../config/prisma', () => ({
     },
     document: {
       findMany: (...args: unknown[]) => documentFindMany(...args),
+      findFirst: (...args: unknown[]) => documentFindFirst(...args),
     },
+    legalTimelineEvent: {
+      findMany: (...args: unknown[]) => legalTimelineFindMany(...args),
+      deleteMany: (...args: unknown[]) => legalTimelineDeleteMany(...args),
+      createMany: (...args: unknown[]) => legalTimelineCreateMany(...args),
+    },
+    aIUsageLog: {
+      findFirst: (...args: unknown[]) => aiUsageFindFirst(...args),
+    },
+    $transaction: (...args: unknown[]) => prismaTransaction(...args),
   },
 }));
 
 vi.mock('../../../services/retrieval.service', () => ({
   assertOwnedDocuments: (...args: unknown[]) => assertOwnedDocuments(...args),
   sampleDocumentEvidence: (...args: unknown[]) => sampleDocumentEvidence(...args),
+  listAllDocumentEvidence: (...args: unknown[]) => listAllDocumentEvidence(...args),
 }));
 
 vi.mock('../../../services/citation.service', async () => {
@@ -52,6 +71,7 @@ vi.mock('../../../services/aiClient.service', () => ({
   aiClient: {
     compare: (...args: unknown[]) => aiCompare(...args),
     streamCompare: (...args: unknown[]) => aiStreamCompare(...args),
+    timeline: (...args: unknown[]) => aiTimeline(...args),
   },
 }));
 
@@ -59,7 +79,9 @@ import {
   clearComparisons,
   compareDocuments,
   deleteComparison,
+  extractTimeline,
   getComparison,
+  getTimeline,
   listComparisons,
   streamComparison,
 } from '../analysis.service';
@@ -290,5 +312,124 @@ describe('judgment comparison persistence & history', () => {
     judgmentComparisonDeleteMany.mockResolvedValue({ count: 3 });
     await expect(clearComparisons(USER_ID)).resolves.toEqual({ deleted: 3 });
     expect(judgmentComparisonDeleteMany).toHaveBeenCalledWith({ where: { ownerId: USER_ID } });
+  });
+});
+
+describe('legal timeline auto-extraction and persistence', () => {
+  it('auto-extracts timeline events on first getTimeline when none are cached and no prior attempt exists', async () => {
+    const processedAt = new Date('2026-12-05T10:00:00.000Z');
+    documentFindFirst.mockResolvedValue({
+      id: DOC_A,
+      title: 'Aarav Mehta v. State of Maharashtra',
+      status: 'PROCESSED',
+      processedAt,
+      summary: null,
+    });
+    legalTimelineFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: 'evt-1',
+        eventDate: new Date('2021-01-01T00:00:00.000Z'),
+        dateText: 'January 2021',
+        description: 'Investors deposited funds between January 2021 and June 2022.',
+        pageNumber: 1,
+        sourceExcerpt: 'Approximately Rs. 4.2 crore was collected between January 2021 and June 2022.',
+      },
+    ]);
+    aiUsageFindFirst.mockResolvedValue(null);
+    listAllDocumentEvidence.mockResolvedValue([
+      {
+        id: 'chunk-1',
+        documentId: DOC_A,
+        pageNumber: 1,
+        paragraphNumber: 2,
+        text: 'Approximately Rs. 4.2 crore was collected between January 2021 and June 2022.',
+      },
+    ]);
+    aiTimeline.mockResolvedValue({
+      events: [
+        {
+          dateText: 'January 2021',
+          eventDate: '2021-01-01',
+          description: 'Investors deposited funds between January 2021 and June 2022.',
+          pageNumber: 1,
+          chunkId: 'chunk-1',
+        },
+      ],
+      provider: 'regex-legal-timeline',
+      model: 'rule-based-v1',
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+    });
+    prismaTransaction.mockImplementation(async (ops: unknown[]) => ops);
+
+    const res = await getTimeline(USER_ID, DOC_A);
+
+    expect(listAllDocumentEvidence).toHaveBeenCalledWith(USER_ID, DOC_A);
+    expect(aiTimeline).toHaveBeenCalledTimes(1);
+    expect(logAIUsage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'TIMELINE', documentId: DOC_A }));
+    expect(res.generated).toBe(true);
+    expect(res.events).toHaveLength(1);
+    expect(res.events[0]?.dateText).toBe('January 2021');
+  });
+
+  it('does not re-run extraction when a prior TIMELINE run succeeded with zero dated events', async () => {
+    const processedAt = new Date('2026-12-05T10:00:00.000Z');
+    documentFindFirst.mockResolvedValue({
+      id: DOC_A,
+      title: 'Undated Procedural Order',
+      status: 'PROCESSED',
+      processedAt,
+      summary: null,
+    });
+    legalTimelineFindMany.mockResolvedValue([]);
+    aiUsageFindFirst.mockResolvedValue({ id: 'usage-1' });
+
+    const res = await getTimeline(USER_ID, DOC_A);
+
+    expect(aiTimeline).not.toHaveBeenCalled();
+    expect(res.generated).toBe(true);
+    expect(res.events).toEqual([]);
+  });
+
+  it('extractTimeline preserves fallback pageNumber and centers sourceExcerpt on the date', async () => {
+    const processedAt = new Date('2026-12-05T10:00:00.000Z');
+    const longPrefix = 'Opening background narrative. '.repeat(20);
+    const fullText = `${longPrefix}The notice was served on 2 February 2023 cleanly.`;
+    documentFindFirst.mockResolvedValue({
+      id: DOC_A,
+      title: 'Priya Nair',
+      status: 'PROCESSED',
+      processedAt,
+      summary: null,
+    });
+    listAllDocumentEvidence.mockResolvedValue([
+      { id: 'chunk-9', documentId: DOC_A, pageNumber: 2, paragraphNumber: 4, text: fullText },
+    ]);
+    aiTimeline.mockResolvedValue({
+      events: [
+        {
+          dateText: '2 February 2023',
+          eventDate: '2023-02-02',
+          description: 'The notice was served on 2 February 2023 cleanly.',
+          pageNumber: 2,
+          chunkId: 'chunk-9',
+        },
+      ],
+      provider: 'regex-legal-timeline',
+      model: 'rule-based-v1',
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+    });
+    prismaTransaction.mockImplementation(async (ops: unknown[]) => ops);
+    legalTimelineFindMany.mockResolvedValue([]);
+
+    await extractTimeline(USER_ID, DOC_A);
+
+    expect(legalTimelineCreateMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          pageNumber: 2,
+          sourceExcerpt: expect.stringContaining('2 February 2023'),
+        }),
+      ],
+    });
   });
 });

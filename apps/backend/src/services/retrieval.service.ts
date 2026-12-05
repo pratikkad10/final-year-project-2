@@ -605,14 +605,9 @@ export async function assertOwnedDocuments(
   return docs;
 }
 
-/**
- * Deterministic, evenly spaced evidence sampling for whole-document analysis
- * (summaries, entity extraction, timeline). It never invents content.
- */
-export async function sampleDocumentEvidence(
+async function loadOrderedEvidence(
   userId: string,
   documentId: string,
-  maxChunks = 40,
 ): Promise<Array<EvidenceChunk & { chunkIndex: number }>> {
   const document = await prisma.document.findFirst({
     where: { id: documentId, ownerId: userId, deletedAt: null },
@@ -633,24 +628,7 @@ export async function sampleDocumentEvidence(
       text: true,
     },
   });
-  if (chunks.length === 0) return [];
-
-  let selected = chunks;
-  if (chunks.length > maxChunks) {
-    if (maxChunks <= 1) {
-      selected = [chunks[0]!];
-    } else {
-      selected = [];
-      for (let i = 0; i < maxChunks; i++) {
-        const idx = Math.min(
-          chunks.length - 1,
-          Math.round((i * (chunks.length - 1)) / (maxChunks - 1)),
-        );
-        selected.push(chunks[idx]!);
-      }
-    }
-  }
-  return selected.map((c) => ({
+  return chunks.map((c) => ({
     id: c.id,
     documentId: c.documentId,
     documentTitle: document.title,
@@ -663,6 +641,42 @@ export async function sampleDocumentEvidence(
     score: 1,
     chunkIndex: c.chunkIndex,
   }));
+}
+
+/**
+ * Deterministic, evenly spaced evidence sampling for whole-document analysis
+ * (summaries, entity extraction). It never invents content.
+ */
+export async function sampleDocumentEvidence(
+  userId: string,
+  documentId: string,
+  maxChunks = 40,
+): Promise<Array<EvidenceChunk & { chunkIndex: number }>> {
+  const chunks = await loadOrderedEvidence(userId, documentId);
+  if (chunks.length <= maxChunks) return chunks;
+  if (maxChunks <= 1) return [chunks[0]!];
+
+  const selected: Array<EvidenceChunk & { chunkIndex: number }> = [];
+  for (let i = 0; i < maxChunks; i++) {
+    const idx = Math.min(
+      chunks.length - 1,
+      Math.round((i * (chunks.length - 1)) / (maxChunks - 1)),
+    );
+    selected.push(chunks[idx]!);
+  }
+  return selected;
+}
+
+/**
+ * Sequential ordered evidence loader for page-complete chronology extraction.
+ */
+export async function listAllDocumentEvidence(
+  userId: string,
+  documentId: string,
+  maxChunks = 800,
+): Promise<Array<EvidenceChunk & { chunkIndex: number }>> {
+  const chunks = await loadOrderedEvidence(userId, documentId);
+  return chunks.length <= maxChunks ? chunks : chunks.slice(0, maxChunks);
 }
 
 export async function getDocumentEvidenceForSearch(

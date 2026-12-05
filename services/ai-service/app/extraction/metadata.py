@@ -277,43 +277,76 @@ def extract_caption_parties(text: str) -> tuple[list[str], list[str]]:
     return left, right
 
 
-def parse_date(text: str) -> str | None:
+def parse_date_with_precision(text: str, *, allow_month_only: bool = False) -> tuple[str | None, str]:
+    """Parse a date string into (ISO YYYY-MM-DD, precision 'day'|'month'|'none')."""
     candidate = _clean(text)
     if not candidate:
-        return None
+        return None, "none"
     candidate = re.sub(r"\s+day\s+of\s+", " ", candidate, flags=re.I)
     candidate = re.sub(r"\b(\d{1,2})(?:st|nd|rd|th)\b", r"\1", candidate, flags=re.I)
 
-    match = re.search(r"(\d{1,2})[./\-](\d{1,2})[./\-](\d{4})", candidate)
+    match = re.search(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", candidate)
     if match:
-        day, month, year = (int(g) for g in match.groups())
-        try:
-            return date(year, month, day).isoformat()
-        except ValueError:
-            return None
+        year, month, day = (int(g) for g in match.groups())
+        if 1800 <= year <= 2100:
+            try:
+                return date(year, month, day).isoformat(), "day"
+            except ValueError:
+                return None, "none"
 
-    match = re.search(r"(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})", candidate)
+    match = re.search(r"\b(\d{1,2})[./\-](\d{1,2})[./\-](\d{4})\b", candidate)
+    if match:
+        first, second, year = (int(g) for g in match.groups())
+        if 1800 <= year <= 2100:
+            try:
+                return date(year, second, first).isoformat(), "day"
+            except ValueError:
+                if second > 12 and 1 <= first <= 12:
+                    try:
+                        return date(year, first, second).isoformat(), "day"
+                    except ValueError:
+                        return None, "none"
+                return None, "none"
+
+    match = re.search(r"\b(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b", candidate)
     if match:
         day = int(match.group(1))
         month = MONTHS.get(match.group(2).lower())
         year = int(match.group(3))
-        if month:
+        if month and 1800 <= year <= 2100:
             try:
-                return date(year, month, day).isoformat()
+                return date(year, month, day).isoformat(), "day"
             except ValueError:
-                return None
+                return None, "none"
 
-    match = re.search(r"([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})", candidate)
+    match = re.search(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})\b", candidate)
     if match:
         month = MONTHS.get(match.group(1).lower())
         day = int(match.group(2))
         year = int(match.group(3))
-        if month:
+        if month and 1800 <= year <= 2100:
             try:
-                return date(year, month, day).isoformat()
+                return date(year, month, day).isoformat(), "day"
             except ValueError:
-                return None
-    return None
+                return None, "none"
+
+    if allow_month_only:
+        match = re.search(r"\b([A-Za-z]{3,9})\.?,?\s+(?:of\s+)?((?:19|20)\d{2})\b", candidate)
+        if match:
+            raw_month = match.group(1)
+            month = MONTHS.get(raw_month.lower())
+            year = int(match.group(2))
+            if month and 1800 <= year <= 2100:
+                if raw_month.lower() in {"may", "mar"} and raw_month == raw_month.lower():
+                    return None, "none"
+                return date(year, month, 1).isoformat(), "month"
+
+    return None, "none"
+
+
+def parse_date(text: str, *, allow_month_only: bool = False) -> str | None:
+    iso, _precision = parse_date_with_precision(text, allow_month_only=allow_month_only)
+    return iso
 
 
 def _extract_title(text: str) -> str | None:

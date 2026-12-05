@@ -20,6 +20,26 @@ export function formatDate(value: string | Date | null | undefined): string {
   return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+const MONTH_YEAR_ONLY_RE =
+  /^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?,?\s+(?:of\s+)?(?:19|20)\d{2}$/i;
+
+export function formatTimelineDate(
+  eventDate: string | Date | null | undefined,
+  dateText?: string | null,
+): string {
+  const rawText = dateText?.trim();
+  if (eventDate) {
+    const date = typeof eventDate === 'string' ? new Date(eventDate) : eventDate;
+    if (!Number.isNaN(date.getTime())) {
+      if (rawText && MONTH_YEAR_ONLY_RE.test(rawText)) {
+        return date.toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+      }
+      return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    }
+  }
+  return rawText || 'Date unclear';
+}
+
 export function formatDateTime(value: string | Date | null | undefined): string {
   if (!value) return '-';
   const date = typeof value === 'string' ? new Date(value) : value;

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowUpDown,
   BookOpen,
   Calendar,
+  ChevronDown,
   Clock3,
   ExternalLink,
   GitCompareArrows,
@@ -17,11 +19,12 @@ import {
   Square,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api, streamApi } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { cn, formatDate, formatDateTime, relativeTime, titleCase } from '@/lib/utils';
+import { cn, formatDate, formatDateTime, formatTimelineDate, relativeTime, titleCase } from '@/lib/utils';
 import type {
   ComparisonHistoryItem,
   ComparisonPayload,
@@ -1618,10 +1621,14 @@ interface TimelineResponse {
 export function TimelinePage() {
   const { documentId, setDocumentId } = useInitialDocument();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [eventFilter, setEventFilter] = useState('');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [expandedContextKey, setExpandedContextKey] = useState<string | null>(null);
 
   useEffect(() => {
     setEventFilter('');
+    setExpandedContextKey(null);
   }, [documentId]);
 
   const timelineQuery = useQuery({
@@ -1633,9 +1640,9 @@ export function TimelinePage() {
 
   const extract = useMutation({
     mutationFn: () => api<TimelineResponse>('/analysis/timeline', { method: 'POST', json: { documentId } }),
-    onSuccess: () => {
-      timelineQuery.refetch();
-      notify.success('Timeline extracted');
+    onSuccess: (data) => {
+      queryClient.setQueryData(['analysis', 'timeline', documentId], data);
+      notify.success('Timeline updated');
     },
     onError: (err: Error) => notify.error(err),
   });
@@ -1643,14 +1650,26 @@ export function TimelinePage() {
   const events = timelineQuery.data?.events ?? [];
   const filteredEvents = useMemo(() => {
     const q = eventFilter.trim().toLowerCase();
-    if (!q) return events;
-    return events.filter(
-      (event) =>
-        event.description.toLowerCase().includes(q) ||
-        (event.dateText && event.dateText.toLowerCase().includes(q)) ||
-        (event.eventDate && formatDate(event.eventDate).toLowerCase().includes(q)),
-    );
-  }, [events, eventFilter]);
+    const list = q
+      ? events.filter(
+          (event) =>
+            event.description.toLowerCase().includes(q) ||
+            (event.dateText && event.dateText.toLowerCase().includes(q)) ||
+            formatTimelineDate(event.eventDate, event.dateText).toLowerCase().includes(q),
+        )
+      : events;
+    return sortOrder === 'asc' ? list : [...list].reverse();
+  }, [events, eventFilter, sortOrder]);
+
+  const dateSpan = useMemo(() => {
+    const dated = events.filter((e) => e.eventDate);
+    if (dated.length === 0) return null;
+    const first = formatTimelineDate(dated[0]!.eventDate, dated[0]!.dateText);
+    const last = formatTimelineDate(dated[dated.length - 1]!.eventDate, dated[dated.length - 1]!.dateText);
+    return first === last ? first : `${first} – ${last}`;
+  }, [events]);
+
+  const isBuilding = timelineQuery.isLoading || extract.isPending;
 
   return (
     <div>
@@ -1664,18 +1683,19 @@ export function TimelinePage() {
         documentId={documentId}
         onChange={setDocumentId}
         fallbackTitle={timelineQuery.data?.documentTitle}
-        hint="Select a single processed judgment from the dropdown to inspect or build its chronological event timeline."
+        hint="Select a single processed judgment from the dropdown to inspect or rebuild its chronological event timeline."
         actions={
           documentId ? (
-            <>
-              {timelineQuery.data ? (
-                <Badge variant="outline">{quantity(events.length, 'dated event')}</Badge>
-              ) : null}
-              <Button size="sm" variant="outline" onClick={() => extract.mutate()} loading={extract.isPending}>
-                {timelineQuery.data?.generated ? <RefreshCw /> : <ListChecks />}{' '}
-                {timelineQuery.data?.generated ? 'Re-extract' : 'Extract timeline'}
-              </Button>
-            </>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => extract.mutate()}
+              loading={extract.isPending}
+              disabled={timelineQuery.isLoading}
+            >
+              {timelineQuery.data?.generated ? <RefreshCw /> : <ListChecks />}{' '}
+              {timelineQuery.data?.generated ? 'Re-extract' : 'Extract timeline'}
+            </Button>
           ) : undefined
         }
       />
@@ -1686,30 +1706,60 @@ export function TimelinePage() {
           description="Choose a single processed judgment from the dropdown above to build its chronological event timeline."
           icon={<Clock3 className="size-5" />}
         />
-      ) : timelineQuery.isLoading ? (
-        <div className="space-y-3">
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-64 w-full" />
-        </div>
+      ) : isBuilding && !timelineQuery.data ? (
+        <Card>
+          <CardContent className="space-y-4 py-6">
+            <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
+              <Spinner />
+              <span>Extracting chronological events and dates from judgment passages...</span>
+            </div>
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+          </CardContent>
+        </Card>
       ) : (
         <Card>
           <CardHeader className="flex-col items-stretch justify-between gap-3 border-b border-border/60 sm:flex-row sm:items-center">
             <div className="min-w-0">
               <CardTitle className="truncate">{timelineQuery.data?.documentTitle ?? 'Judgment'}</CardTitle>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
+              <p className="mt-0.5 text-[11.5px] text-muted-foreground">
                 {quantity(events.length, 'dated event')} recorded
+                {dateSpan ? ` • ${dateSpan}` : ''}
               </p>
             </div>
-            {events.length > 3 ? (
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={eventFilter}
-                  onChange={(event) => setEventFilter(event.target.value)}
-                  placeholder="Filter events or dates..."
-                  className="h-8 pl-8 text-[12px]"
-                  aria-label="Filter timeline events"
-                />
+            {events.length > 1 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-initial">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={eventFilter}
+                    onChange={(event) => setEventFilter(event.target.value)}
+                    placeholder="Filter events or dates..."
+                    className="h-8 pl-8 pr-7 text-[12px]"
+                    aria-label="Filter timeline events"
+                  />
+                  {eventFilter ? (
+                    <button
+                      type="button"
+                      onClick={() => setEventFilter('')}
+                      aria-label="Clear filter"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-[11.5px]"
+                  onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                >
+                  <ArrowUpDown className="size-3.5" />
+                  {sortOrder === 'asc' ? 'Oldest first' : 'Newest first'}
+                </Button>
               </div>
             ) : null}
           </CardHeader>
@@ -1719,47 +1769,74 @@ export function TimelinePage() {
                 {errorText(timelineQuery.error, 'The timeline could not be loaded from the stored passages.')}
               </Alert>
             ) : events.length === 0 ? (
-              <EmptyState
-                title="No dated events yet"
-                description="Extraction lists dates explicitly mentioned in the judgment. Click Extract timeline above to build the chronology."
-                icon={<Clock3 className="size-5" />}
-              />
+              timelineQuery.data?.generated ? (
+                <EmptyState
+                  title="No dated events found"
+                  description="No explicit calendar dates or dated milestones were identified in the stored judgment text. Click Re-extract above to scan again."
+                  icon={<Clock3 className="size-5" />}
+                />
+              ) : (
+                <EmptyState
+                  title="No dated events yet"
+                  description="Extraction lists dates explicitly mentioned in the judgment. Click Extract timeline above to build the chronology."
+                  icon={<Clock3 className="size-5" />}
+                />
+              )
             ) : filteredEvents.length === 0 ? (
-              <p className="py-8 text-center text-xs text-muted-foreground">
-                No timeline events matched “{eventFilter}”.
-              </p>
+              <div className="py-8 text-center">
+                <p className="text-xs text-muted-foreground">No timeline events matched “{eventFilter}”.</p>
+                <Button variant="ghost" size="sm" className="mt-2 h-7 text-xs" onClick={() => setEventFilter('')}>
+                  Clear filter
+                </Button>
+              </div>
             ) : (
-              <ol className="relative ml-2 space-y-4 border-l-2 border-border pl-6">
+              <ol className="relative ml-2 space-y-3.5 border-l border-border pl-6">
                 {filteredEvents.map((event, index) => {
-                  const formatted = event.eventDate ? formatDate(event.eventDate) : null;
+                  const rowKey = event.id ?? `${event.eventDate ?? event.dateText ?? 'ev'}-${index}`;
+                  const displayDate = formatTimelineDate(event.eventDate, event.dateText);
+                  const contextOpen = expandedContextKey === rowKey;
                   return (
-                    <li key={event.id ?? index} className="relative">
-                      <span className="absolute -left-[31px] top-4 size-3 rounded-full border-2 border-card bg-primary ring-4 ring-primary/15" />
-                      <div className="rounded-lg border border-border bg-muted/20 p-3.5 transition-colors hover:border-primary/40">
+                    <li key={rowKey} className="relative">
+                      <span className="absolute -left-[29px] top-4 size-2.5 rounded-full border-2 border-card bg-primary" />
+                      <div className="rounded-lg border border-border bg-muted/20 p-3.5 transition-colors hover:border-border/80 hover:bg-muted/30">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-0.5 text-[11.5px] font-medium text-foreground">
-                              <Calendar className="size-3 text-primary" />
-                              {formatted ?? event.dateText ?? 'Date unclear'}
+                            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-foreground">
+                              <Calendar className="size-3.5 text-primary" />
+                              {displayDate}
                             </span>
-                            {event.dateText && formatted && event.dateText.trim() !== formatted ? (
+                            {!event.eventDate && event.dateText ? (
                               <span className="text-[11px] text-muted-foreground">({event.dateText})</span>
                             ) : null}
                           </div>
-                          {event.pageNumber ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 gap-1 px-2 text-[11px]"
-                              onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${event.pageNumber}`)}
-                            >
-                              Page {event.pageNumber} <ExternalLink className="size-3" />
-                            </Button>
-                          ) : null}
+                          <div className="flex items-center gap-1.5">
+                            {event.sourceExcerpt ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                onClick={() => setExpandedContextKey(contextOpen ? null : rowKey)}
+                              >
+                                Source
+                                <ChevronDown className={cn('size-3 transition-transform', contextOpen && 'rotate-180')} />
+                              </Button>
+                            ) : null}
+                            {event.pageNumber ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 gap-1 px-2 text-[11px]"
+                                onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${event.pageNumber}`)}
+                              >
+                                Page {event.pageNumber} <ExternalLink className="size-3" />
+                              </Button>
+                            ) : null}
+                          </div>
                         </div>
-                        <p className="mt-2 break-words text-[13px] leading-relaxed text-foreground">{event.description}</p>
-                        {event.sourceExcerpt ? (
-                          <p className="mt-2.5 line-clamp-3 rounded-r border-l-2 border-primary/30 bg-card/60 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                        <p className="mt-1.5 break-words text-[13px] leading-relaxed text-foreground">{event.description}</p>
+                        {event.sourceExcerpt && contextOpen ? (
+                          <p className="mt-2.5 rounded-r border-l-2 border-primary/40 bg-card/70 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
                             {event.sourceExcerpt}
                           </p>
                         ) : null}

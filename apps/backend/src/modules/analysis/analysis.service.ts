@@ -2,7 +2,7 @@ import type { EntityType, RelationshipType } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { aiClient } from '../../services/aiClient.service';
 import type { AIUsage, ComparisonResult, SummaryPayload, SummaryResult } from '../../services/ai.types';
-import { sampleDocumentEvidence, assertOwnedDocuments } from '../../services/retrieval.service';
+import { listAllDocumentEvidence, sampleDocumentEvidence, assertOwnedDocuments } from '../../services/retrieval.service';
 import { paginated } from '../../utils/http';
 import {
   applySummaryCitations,
@@ -512,9 +512,7 @@ export async function clearComparisons(userId: string) {
   return { deleted: result.count };
 }
 
-function evidenceIndex(
-  evidence: Array<{ id: string; pageNumber: number; paragraphNumber?: number | null }>,
-) {
+function evidenceIndex<T extends { id: string }>(evidence: T[]) {
   return new Map(evidence.map((e) => [e.id.toLowerCase(), e]));
 }
 
@@ -622,9 +620,56 @@ export async function getEntities(userId: string, documentId: string) {
   };
 }
 
-export async function extractTimeline(userId: string, documentId: string) {
+const pendingTimelines = new Map<string, Promise<Awaited<ReturnType<typeof runTimelineExtraction>>>>();
+
+function mapTimelineRow(e: {
+  id: string;
+  eventDate: Date | null;
+  dateText: string | null;
+  description: string;
+  pageNumber: number | null;
+  sourceExcerpt: string | null;
+}) {
+  return {
+    id: e.id,
+    eventDate: e.eventDate,
+    dateText: e.dateText,
+    description: e.description,
+    pageNumber: e.pageNumber,
+    sourceExcerpt: e.sourceExcerpt,
+  };
+}
+
+async function fetchStoredTimeline(documentId: string) {
+  return prisma.legalTimelineEvent.findMany({
+    where: { documentId },
+    orderBy: [{ eventDate: 'asc' }, { pageNumber: 'asc' }],
+  });
+}
+
+function extractSourceSnippet(chunkText: string | undefined, needle: string | null | undefined): string | null {
+  if (!chunkText) return null;
+  const cleaned = chunkText.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+  if (cleaned.length <= 420) return cleaned;
+
+  const target = needle?.trim();
+  if (target) {
+    const idx = cleaned.toLowerCase().indexOf(target.toLowerCase());
+    if (idx !== -1) {
+      const start = Math.max(0, idx - 160);
+      const end = Math.min(cleaned.length, idx + target.length + 240);
+      const prefix = start > 0 ? '...' : '';
+      const suffix = end < cleaned.length ? '...' : '';
+      return `${prefix}${cleaned.slice(start, end).trim()}${suffix}`;
+    }
+  }
+  return `${cleaned.slice(0, 420).trim()}...`;
+}
+
+async function runTimelineExtraction(userId: string, documentId: string) {
   const doc = await ownedProcessedDocument(userId, documentId);
-  const evidence = await sampleDocumentEvidence(userId, documentId, 250);
+  const evidence = await listAllDocumentEvidence(userId, documentId);
   if (evidence.length === 0) throw new ValidationError('No extracted passages are available');
 
   const startedAt = Date.now();
@@ -646,8 +691,8 @@ export async function extractTimeline(userId: string, documentId: string) {
         eventDate,
         dateText: event.dateText?.slice(0, 120) ?? null,
         description: event.description.trim().slice(0, 2000),
-        pageNumber: chunk?.pageNumber ?? null,
-        sourceExcerpt: chunk ? evidence.find((e) => e.id === chunk.id)?.text.slice(0, 800) ?? null : null,
+        pageNumber: chunk?.pageNumber ?? event.pageNumber ?? null,
+        sourceExcerpt: extractSourceSnippet(chunk?.text, event.dateText ?? event.description.slice(0, 40)),
       };
     })
     .filter((e) => e.dateText || e.eventDate);
@@ -668,27 +713,48 @@ export async function extractTimeline(userId: string, documentId: string) {
     success: true,
   });
 
-  return { documentId, documentTitle: doc.title, events: rows };
+  const saved = await fetchStoredTimeline(documentId);
+  return {
+    documentId,
+    documentTitle: doc.title,
+    events: saved.map(mapTimelineRow),
+    generated: true,
+  };
+}
+
+export async function extractTimeline(userId: string, documentId: string) {
+  const key = `${userId}:${documentId}`;
+  const inFlight = pendingTimelines.get(key);
+  if (inFlight) return inFlight;
+
+  const task = runTimelineExtraction(userId, documentId).finally(() => {
+    pendingTimelines.delete(key);
+  });
+  pendingTimelines.set(key, task);
+  return task;
 }
 
 export async function getTimeline(userId: string, documentId: string) {
   const doc = await ownedProcessedDocument(userId, documentId);
-  const events = await prisma.legalTimelineEvent.findMany({
-    where: { documentId },
-    orderBy: [{ eventDate: 'asc' }, { pageNumber: 'asc' }],
-  });
+  let events = await fetchStoredTimeline(documentId);
+  let generated = events.length > 0;
+
+  if (events.length === 0) {
+    const priorAttempt = await prisma.aIUsageLog.findFirst({
+      where: { documentId, kind: 'TIMELINE', success: true },
+      select: { id: true },
+    });
+    if (!priorAttempt) {
+      return extractTimeline(userId, documentId);
+    }
+    generated = true;
+  }
+
   return {
     documentId,
     documentTitle: doc.title,
-    events: events.map((e) => ({
-      id: e.id,
-      eventDate: e.eventDate,
-      dateText: e.dateText,
-      description: e.description,
-      pageNumber: e.pageNumber,
-      sourceExcerpt: e.sourceExcerpt,
-    })),
-    generated: events.length > 0,
+    events: events.map(mapTimelineRow),
+    generated,
   };
 }
 
