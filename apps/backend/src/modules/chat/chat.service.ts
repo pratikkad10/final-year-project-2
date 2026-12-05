@@ -1,11 +1,9 @@
 import { prisma } from '../../config/prisma';
-import { env } from '../../config/env';
 import { NotFoundError, ValidationError } from '../../utils/errors';
 import {
   assertOwnedDocuments,
-  enrichContextNeighbors,
-  hybridRetrieve,
-  isScopedOverviewQuestion,
+  isScopedComparisonQuestion,
+  needsBroadScopedCoverage,
 } from '../../services/retrieval.service';
 import { aiClient } from '../../services/aiClient.service';
 import {
@@ -14,13 +12,20 @@ import {
   sanitizeReadableResponse,
   verifyStoredChunkIds,
 } from '../../services/citation.service';
-import { NO_EVIDENCE_ANSWER, streamGroundedAnswer } from '../../services/rag.service';
+import {
+  NO_EVIDENCE_ANSWER,
+  retrieveForQuestion,
+  streamGroundedAnswer,
+} from '../../services/rag.service';
 import { assertTokenBudget } from '../../services/usage.service';
 import type { VerifiedCitation } from '../../services/citation.service';
 
 export { NO_EVIDENCE_ANSWER };
 
-function needsContextualRewrite(question: string): boolean {
+/** Returns true when a follow-up question relies on earlier conversation context. */
+export function needsContextualRewrite(question: string, scopedDocCount = 0): boolean {
+  if (isScopedComparisonQuestion(question)) return false;
+  if (scopedDocCount > 0 && needsBroadScopedCoverage(question)) return false;
   const words = question.trim().split(/\s+/);
   if (words.length <= 7) return true;
   return /\b(it|its|this|that|these|those|they|their|them|he|she|his|her|said|same|above|earlier|previous|former|latter|therein|thereof|the case|the judgment|the order|the court)\b/i.test(
@@ -113,6 +118,22 @@ export async function getSessionDetail(ownerId: string, sessionId: string) {
     include: { citations: { orderBy: { rank: 'asc' } } },
   });
 
+  const citedDocIds = Array.from(
+    new Set(messages.flatMap((m) => m.citations.map((c) => c.documentId))),
+  );
+  const citedDocs =
+    citedDocIds.length > 0
+      ? await prisma.document.findMany({
+          where: { id: { in: citedDocIds }, ownerId, deletedAt: null },
+          select: {
+            id: true,
+            title: true,
+            metadata: { select: { court: true, caseNumber: true, decisionDate: true } },
+          },
+        })
+      : [];
+  const docMetaMap = new Map(citedDocs.map((d) => [d.id, d]));
+
   const hydratedMessages = await Promise.all(
     messages.map(async (m) => {
       if (m.role !== 'ASSISTANT') {
@@ -137,16 +158,23 @@ export async function getSessionDetail(ownerId: string, sessionId: string) {
           latencyMs: m.latencyMs,
           error: m.error,
           createdAt: m.createdAt,
-          citations: m.citations.map((c) => ({
-            id: c.id,
-            chunkId: c.chunkId,
-            documentId: c.documentId,
-            pageNumber: c.pageNumber,
-            paragraphNumber: c.paragraphNumber,
-            excerpt: c.excerpt,
-            verified: c.verified,
-            rank: c.rank,
-          })),
+          citations: m.citations.map((c) => {
+            const doc = docMetaMap.get(c.documentId);
+            return {
+              id: c.id,
+              chunkId: c.chunkId,
+              documentId: c.documentId,
+              documentTitle: doc?.title,
+              court: doc?.metadata?.court ?? null,
+              caseNumber: doc?.metadata?.caseNumber ?? null,
+              decisionDate: doc?.metadata?.decisionDate ? doc.metadata.decisionDate.toISOString() : null,
+              pageNumber: c.pageNumber,
+              paragraphNumber: c.paragraphNumber,
+              excerpt: c.excerpt,
+              verified: c.verified,
+              rank: c.rank,
+            };
+          }),
         };
       }
 
@@ -235,7 +263,7 @@ export async function runChatTurn(input: {
   const conversation = await conversationContext(input.sessionId);
 
   let searchQuery = input.question;
-  if (conversation.length > 0 && needsContextualRewrite(input.question)) {
+  if (conversation.length > 0 && needsContextualRewrite(input.question, input.documentIds.length)) {
     try {
       const rewritten = await aiClient.rewriteQuery({ question: input.question, conversation });
       if (rewritten.rewrittenQuery.trim().length >= 3) {
@@ -246,19 +274,12 @@ export async function runChatTurn(input: {
     }
   }
 
-  const retrieval = await hybridRetrieve({
+  const { retrieval, chunks } = await retrieveForQuestion({
     userId: input.userId,
-    query: searchQuery,
-    documentIds: input.documentIds.length > 0 ? input.documentIds : undefined,
-    limit: env.AI_MAX_CONTEXT_CHUNKS,
-    allowBroadDocumentSampling:
-      input.documentIds.length > 0 && isScopedOverviewQuestion(input.question),
+    question: input.question,
+    searchQuery,
+    documentIds: input.documentIds,
   });
-  const chunks = await enrichContextNeighbors(
-    input.userId,
-    retrieval.chunks,
-    env.AI_MAX_CONTEXT_CHUNKS,
-  );
 
   const assistantMessage = await prisma.chatMessage.create({
     data: { sessionId: input.sessionId, role: 'ASSISTANT', content: '', status: 'STREAMING' },

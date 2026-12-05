@@ -78,9 +78,49 @@ const SEARCH_STOPWORDS = new Set([
 
 /** Detects scoped whole-document overview/summary requests eligible for broad sampling. */
 export function isScopedOverviewQuestion(question: string): boolean {
-  return /\b(summar(y|ise|ize)|overview|brief|gist|what is (this|the) (case|judgment|document) about|facts of (this|the) (case|judgment)|parties|key (issues|holdings|findings)|main (points|reasons)|chronology|timeline|final order|outcome|decision)\b/i.test(
+  return /\b(summar(y|ise|ize)|overview|brief|gist|what is (this|the) (case|judgment|document) about|facts of (this|the) (case|judgment)|parties|key (issues|holdings|findings)|main (points|reasons)|chronology|timeline|final order|outcome|outcomes|result|results|decision|decisions)\b/i.test(
     question,
   );
+}
+
+/** Detects multi-document comparison or synthesis requests across selected judgments. */
+export function isScopedComparisonQuestion(question: string): boolean {
+  return /\b(compar(e|ing|ison)|similar(ity|ities)?|differ(ence|ences|ent)?|contrast|common|versus|vs\.?|both (cases|judgments|selected)|selected (cases|judgments)|all (selected )?(cases|judgments)|each (case|judgment))\b/i.test(
+    question,
+  );
+}
+
+/** True when a scoped query asks for an overview or comparison of the selected judgments. */
+export function needsBroadScopedCoverage(question: string): boolean {
+  return isScopedOverviewQuestion(question) || isScopedComparisonQuestion(question);
+}
+
+/** Interleaves items round-robin by documentId so every represented case receives fair slots. */
+export function interleaveByDocument<T extends { documentId: string }>(
+  items: T[],
+  limit: number,
+  documentOrder?: string[],
+): T[] {
+  const buckets = new Map<string, T[]>();
+  if (documentOrder) {
+    for (const docId of documentOrder) buckets.set(docId, []);
+  }
+  for (const item of items) {
+    const list = buckets.get(item.documentId);
+    if (list) list.push(item);
+    else buckets.set(item.documentId, [item]);
+  }
+  const queues = Array.from(buckets.values()).filter((q) => q.length > 0);
+  const result: T[] = [];
+  let cursor = 0;
+  while (result.length < limit && queues.some((q) => cursor < q.length)) {
+    for (const q of queues) {
+      if (result.length >= limit) break;
+      if (cursor < q.length) result.push(q[cursor]!);
+    }
+    cursor += 1;
+  }
+  return result;
 }
 
 /** Extracts meaningful search terms while dropping question and filler words. */
@@ -195,7 +235,8 @@ const JOINS = Prisma.sql`
 export async function hybridRetrieve(options: RetrievalOptions): Promise<RetrievalResult> {
   const mode: RetrievalMode = options.mode ?? 'hybrid';
   const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
-  const poolSize = Math.max(limit * 3, 30);
+  const docCount = options.documentIds?.length ?? 0;
+  const poolSize = Math.max(limit * 3, docCount > 1 ? docCount * 15 : 30);
   const query = options.query.trim();
   const notes: string[] = [];
   const where = filterSql(options);
@@ -233,7 +274,22 @@ export async function hybridRetrieve(options: RetrievalOptions): Promise<Retriev
           LIMIT ${poolSize}
         `);
         const normalizedRows = rows.map((r) => normalizeRow(r));
-        dense = devEmbedding ? normalizedRows : filterSemanticMatches(normalizedRows);
+        if (devEmbedding) {
+          dense = normalizedRows;
+        } else if (docCount > 1) {
+          // Evaluate cosine relevance per selected document so one case cannot crowd out another.
+          const byDoc = new Map<string, RetrievedChunk[]>();
+          for (const row of normalizedRows) {
+            const list = byDoc.get(row.documentId);
+            if (list) list.push(row);
+            else byDoc.set(row.documentId, [row]);
+          }
+          dense = Array.from(byDoc.values())
+            .flatMap((docRows) => filterSemanticMatches(docRows))
+            .sort((a, b) => b.score - a.score);
+        } else {
+          dense = filterSemanticMatches(normalizedRows);
+        }
         denseUsed = dense.length > 0;
         if (rows.length === 0) {
           notes.push('No passages embedded with the currently configured model were found.');
@@ -363,12 +419,75 @@ export async function hybridRetrieve(options: RetrievalOptions): Promise<Retriev
     }
   }
 
-  const chunks = Array.from(fused.values())
-    .sort((a, b) => b.rrfScore - a.rrfScore)
-    .slice(0, limit)
-    .map((chunk) => ({ ...chunk, score: Number(chunk.rrfScore.toFixed(6)) }));
+  const sorted = Array.from(fused.values()).sort((a, b) => b.rrfScore - a.rrfScore);
+  const selected =
+    docCount > 1 ? interleaveByDocument(sorted, limit, options.documentIds) : sorted.slice(0, limit);
+  const chunks = selected.map((chunk) => ({ ...chunk, score: Number(chunk.rrfScore.toFixed(6)) }));
 
   return { chunks, notes, denseUsed, keywordUsed, phraseUsed, embeddingModel, mode };
+}
+
+/**
+ * Retrieves balanced evidence across every selected document for multi-case
+ * overview, similarity, or comparison questions.
+ */
+export async function retrieveBalancedScopedChunks(options: {
+  userId: string;
+  query: string;
+  documentIds: string[];
+  limit: number;
+}): Promise<RetrievalResult> {
+  const { userId, query, documentIds, limit } = options;
+  const retrieval = await hybridRetrieve({
+    userId,
+    query,
+    documentIds,
+    limit,
+    allowBroadDocumentSampling: false,
+  });
+
+  const perDocLimit = Math.max(3, Math.ceil(limit / Math.max(1, documentIds.length)));
+  const sampledByDoc = await Promise.all(
+    documentIds.map((docId) => sampleDocumentEvidence(userId, docId, perDocLimit)),
+  );
+
+  const byDoc = new Map<string, RetrievedChunk[]>();
+  for (const docId of documentIds) byDoc.set(docId, []);
+  const seenIds = new Set<string>();
+
+  for (const chunk of retrieval.chunks) {
+    if (seenIds.has(chunk.id)) continue;
+    seenIds.add(chunk.id);
+    const list = byDoc.get(chunk.documentId) ?? [];
+    if (list.length < perDocLimit) {
+      list.push(chunk);
+      byDoc.set(chunk.documentId, list);
+    }
+  }
+
+  sampledByDoc.forEach((samples, index) => {
+    const docId = documentIds[index]!;
+    const list = byDoc.get(docId) ?? [];
+    for (const sample of samples) {
+      if (list.length >= perDocLimit) break;
+      if (seenIds.has(sample.id)) continue;
+      seenIds.add(sample.id);
+      list.push({
+        ...sample,
+        score: 0.01,
+        rrfScore: 0.01,
+      });
+    }
+    byDoc.set(docId, list);
+  });
+
+  const orderedPerDoc = Array.from(byDoc.values()).flat();
+  const chunks = interleaveByDocument(orderedPerDoc, limit, documentIds);
+
+  return {
+    ...retrieval,
+    chunks,
+  };
 }
 
 /**

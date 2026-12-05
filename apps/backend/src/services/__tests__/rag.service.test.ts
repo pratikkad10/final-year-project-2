@@ -3,12 +3,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const streamAnswer = vi.fn();
 const logAIUsage = vi.fn();
 const verifyCitations = vi.fn();
+const hybridRetrieve = vi.fn();
+const retrieveBalancedScopedChunks = vi.fn();
+const enrichContextNeighbors = vi.fn();
 
 vi.mock('../aiClient.service', () => ({
   aiClient: {
     streamAnswer: (...args: unknown[]) => streamAnswer(...args),
   },
 }));
+
+vi.mock('../retrieval.service', async () => {
+  const actual = await vi.importActual<typeof import('../retrieval.service')>('../retrieval.service');
+  return {
+    ...actual,
+    hybridRetrieve: (...args: unknown[]) => hybridRetrieve(...args),
+    retrieveBalancedScopedChunks: (...args: unknown[]) => retrieveBalancedScopedChunks(...args),
+    enrichContextNeighbors: (...args: unknown[]) => enrichContextNeighbors(...args),
+  };
+});
 
 vi.mock('../usage.service', () => ({
   assertTokenBudget: vi.fn(),
@@ -27,7 +40,7 @@ vi.mock('../../config/logger', () => ({
   logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 
-import { NO_EVIDENCE_ANSWER, streamGroundedAnswer } from '../rag.service';
+import { NO_EVIDENCE_ANSWER, retrieveForQuestion, streamGroundedAnswer } from '../rag.service';
 import type { RetrievedChunk } from '../retrieval.service';
 
 const sampleChunk: RetrievedChunk = {
@@ -49,6 +62,9 @@ beforeEach(() => {
   streamAnswer.mockReset();
   logAIUsage.mockReset();
   verifyCitations.mockReset();
+  hybridRetrieve.mockReset();
+  retrieveBalancedScopedChunks.mockReset();
+  enrichContextNeighbors.mockReset();
 });
 
 describe('streamGroundedAnswer', () => {
@@ -147,5 +163,54 @@ describe('streamGroundedAnswer', () => {
     expect(result.insufficientEvidence).toBe(false);
     expect(result.content).toContain('[1]');
     expect(result.citations).toHaveLength(1);
+  });
+});
+
+describe('retrieveForQuestion multi-document routing', () => {
+  it('routes multi-document comparison questions to balanced scoped retrieval', async () => {
+    retrieveBalancedScopedChunks.mockResolvedValue({
+      chunks: [sampleChunk],
+      notes: [],
+      denseUsed: false,
+      keywordUsed: false,
+      phraseUsed: false,
+      embeddingModel: null,
+      mode: 'hybrid',
+    });
+
+    const result = await retrieveForQuestion({
+      userId: 'user-1',
+      question: 'compare both selected cases results find similarity',
+      documentIds: ['doc-1', 'doc-2'],
+    });
+
+    expect(retrieveBalancedScopedChunks).toHaveBeenCalledTimes(1);
+    expect(hybridRetrieve).not.toHaveBeenCalled();
+    expect(result.chunks).toHaveLength(1);
+  });
+
+  it('keeps strict retrieval with broad sampling disabled for off-topic questions even with 2 docs selected', async () => {
+    hybridRetrieve.mockResolvedValue({
+      chunks: [],
+      notes: [],
+      denseUsed: false,
+      keywordUsed: false,
+      phraseUsed: false,
+      embeddingModel: null,
+      mode: 'hybrid',
+    });
+    enrichContextNeighbors.mockResolvedValue([]);
+
+    const result = await retrieveForQuestion({
+      userId: 'user-1',
+      question: 'what is apple?',
+      documentIds: ['doc-1', 'doc-2'],
+    });
+
+    expect(retrieveBalancedScopedChunks).not.toHaveBeenCalled();
+    expect(hybridRetrieve).toHaveBeenCalledWith(
+      expect.objectContaining({ allowBroadDocumentSampling: false }),
+    );
+    expect(result.chunks).toEqual([]);
   });
 });

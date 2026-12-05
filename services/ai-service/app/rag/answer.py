@@ -93,13 +93,23 @@ def _empty_evidence_result() -> dict:
     }
 
 
+def _effective_max_chunks(chunks: list[dict], settings: Settings, mode: str) -> int:
+    if mode != "multi":
+        return settings.ai_max_context_chunks
+    doc_ids = {str(c.get("documentId")) for c in chunks if c.get("documentId")}
+    return max(settings.ai_max_context_chunks, min(20, max(16, len(doc_ids) * 5)))
+
+
 async def generate_answer(
     question: str,
     chunks: list[dict],
     conversation: list[dict] | None,
     settings: Settings,
+    *,
+    mode: str = "library",
 ) -> dict:
-    selected = select_context(chunks, max_chunks=settings.ai_max_context_chunks)
+    max_chunks = _effective_max_chunks(chunks, settings, mode)
+    selected = select_context(chunks, max_chunks=max_chunks, mode=mode)
     if not selected:
         return _empty_evidence_result()
 
@@ -110,7 +120,7 @@ async def generate_answer(
     context = format_context(selected)
     response = await llm.complete(
         ANSWER_SYSTEM,
-        build_answer_prompt(question, context, conversation),
+        build_answer_prompt(question, context, conversation, mode=mode),
         max_tokens=2000,
         temperature=0.1,
     )
@@ -128,8 +138,11 @@ async def stream_answer_events(
     chunks: list[dict],
     conversation: list[dict] | None,
     settings: Settings,
+    *,
+    mode: str = "library",
 ) -> AsyncIterator[tuple[str, dict]]:
-    selected = select_context(chunks, max_chunks=settings.ai_max_context_chunks)
+    max_chunks = _effective_max_chunks(chunks, settings, mode)
+    selected = select_context(chunks, max_chunks=max_chunks, mode=mode)
     if not selected:
         yield ("done", _empty_evidence_result())
         return
@@ -144,7 +157,7 @@ async def stream_answer_events(
 
     llm = build_llm(settings)
     context = format_context(selected)
-    user_prompt = build_answer_prompt(question, context, conversation)
+    user_prompt = build_answer_prompt(question, context, conversation, mode=mode)
 
     prefix_resolved = False
     prefix_buf = ""

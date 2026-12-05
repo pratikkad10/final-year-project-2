@@ -4,7 +4,7 @@ from app.core.config import Settings
 from app.providers.base import Usage
 from app.providers.openai_compat import HostedLLM
 from app.rag.answer import finalize_answer_payload, generate_answer, stream_answer_events
-from app.retrieval.context import format_context
+from app.retrieval.context import format_context, select_context
 
 CHUNK_ID = "11111111-1111-4111-8111-111111111111"
 
@@ -112,3 +112,20 @@ def test_hosted_llm_stream_complete_and_refusal_streaming(monkeypatch):
     assert "I cannot answer" in streamed_text
     assert done["insufficientEvidence"] is True
     assert done["citedChunkIds"] == []
+
+
+def test_select_context_balances_and_groups_multi_document_chunks():
+    chunks = [
+        {"id": f"a-{i}", "documentId": "doc-1", "pageNumber": i + 1, "chunkIndex": i, "text": f"Doc 1 passage {i} with distinct legal facts."}
+        for i in range(6)
+    ] + [
+        {"id": f"b-{i}", "documentId": "doc-2", "pageNumber": i + 1, "chunkIndex": i, "text": f"Doc 2 passage {i} with distinct legal facts."}
+        for i in range(6)
+    ]
+
+    selected = select_context(chunks, max_chunks=6, mode="multi")
+    doc_ids = [c["documentId"] for c in selected]
+    assert doc_ids.count("doc-1") == 3
+    assert doc_ids.count("doc-2") == 3
+    # Grouped cleanly by document order
+    assert doc_ids == ["doc-1", "doc-1", "doc-1", "doc-2", "doc-2", "doc-2"]

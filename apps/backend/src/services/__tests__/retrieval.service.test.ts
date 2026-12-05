@@ -29,7 +29,10 @@ import {
   extractDistinctiveTerms,
   filterSemanticMatches,
   hybridRetrieve,
+  interleaveByDocument,
   isScopedOverviewQuestion,
+  needsBroadScopedCoverage,
+  retrieveBalancedScopedChunks,
   sampleDocumentEvidence,
 } from '../retrieval.service';
 
@@ -220,6 +223,70 @@ describe('isScopedOverviewQuestion', () => {
     expect(isScopedOverviewQuestion('What is this case about?')).toBe(true);
     expect(isScopedOverviewQuestion('what is apple?')).toBe(false);
     expect(isScopedOverviewQuestion('What did the court hold on limitation?')).toBe(false);
+  });
+});
+
+describe('needsBroadScopedCoverage & multi-document retrieval', () => {
+  beforeEach(() => {
+    queryRaw.mockReset();
+    embed.mockReset();
+    docFindFirst.mockReset();
+    metaFindUnique.mockReset();
+    chunkFindMany.mockReset();
+  });
+
+  it('recognizes multi-case comparison and similarity queries while keeping off-topic queries strict', () => {
+    expect(needsBroadScopedCoverage('compare both selected cases results find similarity')).toBe(true);
+    expect(needsBroadScopedCoverage('what are the differences between these two judgments?')).toBe(true);
+    expect(needsBroadScopedCoverage('what is apple?')).toBe(false);
+  });
+
+  it('interleaves chunks round-robin across documents', () => {
+    const items = [
+      { id: 'a1', documentId: 'doc-1' },
+      { id: 'a2', documentId: 'doc-1' },
+      { id: 'a3', documentId: 'doc-1' },
+      { id: 'b1', documentId: 'doc-2' },
+      { id: 'b2', documentId: 'doc-2' },
+    ];
+    expect(interleaveByDocument(items, 4, ['doc-1', 'doc-2']).map((i) => i.id)).toEqual([
+      'a1',
+      'b1',
+      'a2',
+      'b2',
+    ]);
+  });
+
+  it('retrieves balanced chunks from both selected cases for comparison queries', async () => {
+    embed.mockResolvedValue({
+      vectors: [[0.1, 0.2]],
+      dimensions: 2,
+      model: 'nvidia/nemotron-3.5-embed-8b:free',
+    });
+    queryRaw.mockResolvedValue([]);
+
+    docFindFirst
+      .mockResolvedValueOnce({ id: 'doc-1', title: 'Aarav Mehta v. State of Maharashtra' })
+      .mockResolvedValueOnce({ id: 'doc-2', title: 'Priya Nair v. Union Trading' });
+    metaFindUnique.mockResolvedValue(null);
+    chunkFindMany
+      .mockResolvedValueOnce([
+        { id: 'a1', documentId: 'doc-1', pageNumber: 1, paragraphIndex: 1, chunkIndex: 0, text: 'Case 1 facts' },
+        { id: 'a2', documentId: 'doc-1', pageNumber: 3, paragraphIndex: 2, chunkIndex: 1, text: 'Case 1 decision' },
+      ])
+      .mockResolvedValueOnce([
+        { id: 'b1', documentId: 'doc-2', pageNumber: 1, paragraphIndex: 1, chunkIndex: 0, text: 'Case 2 facts' },
+        { id: 'b2', documentId: 'doc-2', pageNumber: 3, paragraphIndex: 2, chunkIndex: 1, text: 'Case 2 decision' },
+      ]);
+
+    const result = await retrieveBalancedScopedChunks({
+      userId: '11111111-1111-4111-8111-111111111111',
+      query: 'compare both selected cases results find similarity',
+      documentIds: ['doc-1', 'doc-2'],
+      limit: 6,
+    });
+
+    expect(result.chunks.map((c) => c.id)).toEqual(['a1', 'b1', 'a2', 'b2']);
   });
 });
 

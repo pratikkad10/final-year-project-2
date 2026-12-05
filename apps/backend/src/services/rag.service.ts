@@ -5,9 +5,11 @@ import { assertTokenBudget, logAIUsage } from './usage.service';
 import {
   enrichContextNeighbors,
   hybridRetrieve,
-  isScopedOverviewQuestion,
+  needsBroadScopedCoverage,
+  retrieveBalancedScopedChunks,
   type RetrievalFilters,
   type RetrievalMode,
+  type RetrievalResult,
   type RetrievedChunk,
 } from './retrieval.service';
 import {
@@ -51,6 +53,53 @@ export interface AskResult {
 
 export const NO_EVIDENCE_ANSWER =
   'I cannot answer this because no relevant passages were found in your uploaded judgments. This assistant only answers questions grounded in your legal judgment library.';
+
+/**
+ * Retrieves grounded chunks for a question, balancing passages evenly across
+ * all selected judgments when multiple documents are scoped.
+ */
+export async function retrieveForQuestion(input: {
+  userId: string;
+  question: string;
+  searchQuery?: string;
+  documentIds?: string[];
+  filters?: RetrievalFilters;
+  mode?: RetrievalMode;
+}): Promise<{ retrieval: RetrievalResult; chunks: RetrievedChunk[] }> {
+  const docIds = input.documentIds?.length ? input.documentIds : undefined;
+  const docCount = docIds?.length ?? 0;
+  const broadScoped = docCount > 0 && needsBroadScopedCoverage(input.question);
+  const targetLimit =
+    docCount > 1
+      ? Math.max(env.AI_MAX_CONTEXT_CHUNKS, Math.min(20, Math.max(16, docCount * 5)))
+      : env.AI_MAX_CONTEXT_CHUNKS;
+  const queryText = (input.searchQuery ?? input.question).trim();
+
+  if (docCount > 1 && broadScoped && docIds) {
+    const retrieval = await retrieveBalancedScopedChunks({
+      userId: input.userId,
+      query: queryText,
+      documentIds: docIds,
+      limit: targetLimit,
+    });
+    return { retrieval, chunks: retrieval.chunks };
+  }
+
+  const retrieval = await hybridRetrieve({
+    userId: input.userId,
+    query: queryText,
+    documentIds: docIds,
+    filters: input.filters,
+    mode: input.mode ?? 'hybrid',
+    limit: targetLimit,
+    allowBroadDocumentSampling: docCount === 1 && broadScoped,
+  });
+
+  const chunks = (
+    await enrichContextNeighbors(input.userId, retrieval.chunks, targetLimit)
+  ).slice(0, targetLimit);
+  return { retrieval, chunks };
+}
 
 export interface StreamGroundedResult {
   content: string;
@@ -182,20 +231,13 @@ export async function streamGroundedAnswer(input: {
 export async function askQuestion(input: AskInput): Promise<AskResult> {
   await assertTokenBudget(input.userId);
 
-  const retrieval = await hybridRetrieve({
+  const { retrieval, chunks } = await retrieveForQuestion({
     userId: input.userId,
-    query: input.question,
+    question: input.question,
     documentIds: input.documentIds,
     filters: input.filters,
     mode: input.mode ?? 'hybrid',
-    limit: env.AI_MAX_CONTEXT_CHUNKS,
-    allowBroadDocumentSampling:
-      Boolean(input.documentIds?.length) && isScopedOverviewQuestion(input.question),
   });
-
-  const chunks = (
-    await enrichContextNeighbors(input.userId, retrieval.chunks, env.AI_MAX_CONTEXT_CHUNKS)
-  ).slice(0, env.AI_MAX_CONTEXT_CHUNKS);
 
   if (chunks.length === 0) {
     return {

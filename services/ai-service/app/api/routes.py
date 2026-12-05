@@ -148,6 +148,7 @@ async def answer(payload: AnswerRequest) -> dict:
         payload.chunks,
         [turn.model_dump() for turn in payload.conversation],
         settings,
+        mode=payload.mode,
     )
 
 
@@ -189,6 +190,7 @@ async def stream(payload: AnswerRequest) -> StreamingResponse:
                 payload.chunks,
                 [turn.model_dump() for turn in payload.conversation],
                 settings,
+                mode=payload.mode,
             ):
                 yield _sse(event_name, event_data)
         except ServiceError as exc:

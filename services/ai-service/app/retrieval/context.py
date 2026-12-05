@@ -18,11 +18,15 @@ def _dedupe_key(text: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:32]
 
 
-def select_context(chunks: list[dict], *, max_chunks: int = 12, max_chars: int = MAX_CONTEXT_CHARS) -> list[dict]:
-    selected: list[dict] = []
+def select_context(
+    chunks: list[dict],
+    *,
+    max_chunks: int = 12,
+    max_chars: int = MAX_CONTEXT_CHARS,
+    mode: str = "library",
+) -> list[dict]:
+    deduped: list[dict] = []
     seen: set[str] = set()
-    total = 0
-
     for chunk in chunks:
         text = (chunk.get("text") or "").strip()
         if not text:
@@ -30,16 +34,57 @@ def select_context(chunks: list[dict], *, max_chunks: int = 12, max_chars: int =
         key = _dedupe_key(text)
         if key in seen:
             continue
+        seen.add(key)
+        deduped.append({**chunk, "text": text})
+
+    if not deduped:
+        return []
+
+    doc_buckets: dict[str, list[dict]] = {}
+    for chunk in deduped:
+        doc_key = str(chunk.get("documentId") or "unknown")
+        doc_buckets.setdefault(doc_key, []).append(chunk)
+
+    if mode == "multi" and len(doc_buckets) > 1:
+        # Interleave round-robin so every selected judgment gets fair context budget.
+        ordered_candidates: list[dict] = []
+        queues = list(doc_buckets.values())
+        cursor = 0
+        while len(ordered_candidates) < max_chunks and any(cursor < len(q) for q in queues):
+            for q in queues:
+                if len(ordered_candidates) >= max_chunks:
+                    break
+                if cursor < len(q):
+                    ordered_candidates.append(q[cursor])
+            cursor += 1
+    else:
+        ordered_candidates = deduped
+
+    selected: list[dict] = []
+    total = 0
+    for chunk in ordered_candidates:
         if len(selected) >= max_chunks:
             break
+        text = chunk["text"]
         if total + len(text) > max_chars:
             remaining = max_chars - total
             if remaining < 400:
                 break
             text = text[:remaining]
-        seen.add(key)
         selected.append({**chunk, "text": text})
         total += len(text)
+
+    if mode == "multi" and len(doc_buckets) > 1:
+        # Group by document and order by page/chunkIndex so the LLM reads each judgment coherently.
+        doc_order = list(doc_buckets.keys())
+        rank_map = {doc_id: idx for idx, doc_id in enumerate(doc_order)}
+        selected.sort(
+            key=lambda c: (
+                rank_map.get(str(c.get("documentId") or "unknown"), 0),
+                int(c.get("pageNumber") or 0),
+                int(c.get("chunkIndex") or 0),
+            )
+        )
 
     return selected
 
