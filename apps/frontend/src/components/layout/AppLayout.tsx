@@ -66,7 +66,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Legal Research',
     items: [
-      { label: 'Semantic Search', to: '/search', icon: Search, end: true },
+      { label: 'Smart Search', to: '/search', icon: Search, end: true },
       { label: 'Advanced Search', to: '/search/advanced', icon: Tags },
       { label: 'Research History', to: '/search/history', icon: History },
     ],
@@ -116,7 +116,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </div>
         <div className="min-w-0">
           <p className="truncate text-[13px] font-semibold leading-tight">Legal Research</p>
-          <p className="truncate text-[10px] uppercase tracking-wider text-muted-foreground">India · Judgments</p>
+          <p className="truncate text-[10px] uppercase tracking-wider text-muted-foreground">India | Judgments</p>
         </div>
       </div>
       <nav className="scrollbar-thin flex-1 overflow-y-auto px-2 py-3" aria-label="Main navigation">
@@ -156,8 +156,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <div className="flex items-center gap-2 rounded-md bg-muted/60 px-2.5 py-2">
           <Sparkles className="size-4 text-primary" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[11px] font-medium">Evidence-grounded answers</p>
-            <p className="truncate text-[10px] text-muted-foreground">Citations verified against sources</p>
+            <p className="truncate text-[11px] font-medium">Verified citations</p>
+            <p className="truncate text-[10px] text-muted-foreground">Answers backed by your judgments</p>
           </div>
         </div>
         {user ? (
@@ -231,7 +231,7 @@ export function AppLayout() {
             <input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search judgments, provisions, phrases…"
+              placeholder="Search judgments, provisions, or phrases"
               className="h-8 w-full rounded-md border border-border bg-card pl-8 pr-3 text-[13px] placeholder:text-muted-foreground focus-visible:border-primary"
               aria-label="Global legal search"
             />

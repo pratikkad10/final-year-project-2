@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Database, HardDrive, KeyRound, RefreshCw, Search, ShieldCheck, Users, XCircle } from 'lucide-react';
+import { Activity, Database, HardDrive, RefreshCw, Search, ShieldCheck, Users, XCircle } from 'lucide-react';
 import { notify } from '@/lib/notify';
 import { errorText } from '@/lib/errors';
 import {
@@ -47,22 +47,10 @@ interface AdminJobRow {
   logCount: number;
 }
 
-interface ProviderConfig {
-  config?: {
-    llm?: { provider: string; model: string | null; configured: boolean; devProvider: boolean };
-    embedding?: { provider: string; model: string | null; configured: boolean; dimensions: number; devProvider: boolean };
-    reranker?: { provider: string; configured: boolean };
-    notes?: string[];
-    error?: string;
-  };
-  providers?: Array<{ id: string; name: string; kind: string; isActive: boolean; models?: Array<{ name: string; isDefault: boolean }> }>;
-}
-
 interface UsageData {
-  daily: Array<{ day: string; tokens: number; calls: number }>;
-  byKind: Array<{ kind: string; tokens: number; calls: number }>;
-  byModel: Array<{ provider: string; model: string; tokens: number; calls: number }>;
-  topUsers: Array<{ userId: string | null; email: string; name: string; tokens: number }>;
+  daily: Array<{ day: string; calls: number }>;
+  byKind: Array<{ kind: string; calls: number }>;
+  topUsers: Array<{ userId: string | null; email: string; name: string; calls: number }>;
 }
 
 interface AuditRow {
@@ -148,7 +136,7 @@ export function AdminPage() {
   const [usageDays, setUsageDays] = useState('14');
 
   const stats = useQuery({ queryKey: ['admin', 'stats'], queryFn: () => api<AdminStats>('/admin/stats') });
-  const health = useQuery({ queryKey: ['admin', 'health'], queryFn: () => api<HealthData>('/admin/health'), enabled: tab === 'overview' || tab === 'providers' });
+  const health = useQuery({ queryKey: ['admin', 'health'], queryFn: () => api<HealthData>('/admin/health'), enabled: tab === 'overview' });
 
   const users = useQuery({
     queryKey: ['admin', 'users', userQuery, userRole, userStatus, userPage],
@@ -190,16 +178,6 @@ export function AdminPage() {
     onError: (err: Error) => notify.error(err),
   });
 
-  const providers = useQuery({ queryKey: ['admin', 'providers'], queryFn: () => api<ProviderConfig>('/admin/providers'), enabled: tab === 'providers' });
-  const testProvider = useMutation({
-    mutationFn: (kind: 'llm' | 'embedding') => api<{ ok: boolean; message: string; latencyMs: number }>(`/admin/providers/${kind}/test`, { method: 'POST' }),
-    onSuccess: (result) => {
-      if (result.ok) notify.success('Connection successful', { description: `The provider answered in ${result.latencyMs} ms.` });
-      else notify.error('The health check failed', { description: 'One or more services did not respond as expected. Review the server logs for details.' });
-    },
-    onError: (err: Error) => notify.error(err),
-  });
-
   const usage = useQuery({
     queryKey: ['admin', 'usage', usageDays],
     queryFn: () => api<UsageData>(`/admin/usage?days=${usageDays}`),
@@ -223,7 +201,7 @@ export function AdminPage() {
     <div>
       <PageHeader
         title="Admin panel"
-        description="Platform-wide metadata, processing jobs, AI providers, usage, audit trail and runtime settings."
+        description="Platform-wide metadata, processing jobs, usage activity, audit trail and runtime settings."
         breadcrumbs={[{ label: 'Account' }, { label: 'Admin' }]}
         actions={
           <Button variant="outline" size="sm" onClick={() => void queryClient.invalidateQueries()}>
@@ -237,7 +215,6 @@ export function AdminPage() {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="users">Users</TabsTrigger>
           <TabsTrigger value="jobs">Processing jobs</TabsTrigger>
-          <TabsTrigger value="providers">AI providers</TabsTrigger>
           <TabsTrigger value="usage">Usage</TabsTrigger>
           <TabsTrigger value="audit">Audit log</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
@@ -255,9 +232,9 @@ export function AdminPage() {
                   { label: 'Processing jobs', value: overview.jobs.total, hint: `${overview.jobs.byStatus.FAILED ?? 0} failed`, icon: <Activity className="size-4" /> },
                   { label: 'Storage', value: formatBytes(overview.documents.bytesUsed), hint: overview.storage ? `${overview.storage.totalObjects} objects` : 'Bucket not reachable', icon: <HardDrive className="size-4" /> },
                   { label: 'Searches', value: overview.research.searches, hint: 'all time', icon: <Search className="size-4" /> },
-                  { label: 'AI questions', value: overview.research.chatQuestions, hint: 'user messages', icon: <Activity className="size-4" /> },
-                  { label: 'Tokens', value: overview.ai.totalTokens.toLocaleString(), hint: 'recorded usage', icon: <KeyRound className="size-4" /> },
-                  { label: 'Published tiers', value: 'Local', hint: 'development build', icon: <ShieldCheck className="size-4" /> },
+                  { label: 'Research questions', value: overview.research.chatQuestions, hint: 'user messages', icon: <Activity className="size-4" /> },
+                  { label: 'Completed jobs', value: overview.jobs.byStatus.COMPLETED ?? 0, hint: 'processed documents', icon: <ShieldCheck className="size-4" /> },
+                  { label: 'Environment', value: 'Local', hint: 'active instance', icon: <ShieldCheck className="size-4" /> },
                 ].map((stat) => (
                   <Card key={stat.label}>
                     <CardContent>
@@ -285,7 +262,7 @@ export function AdminPage() {
                         ['Database', health.data.database.ok],
                         ['Redis / queue', health.data.redis.ok],
                         ['Object storage', health.data.storage.ok],
-                        ['AI service', health.data.ai.available],
+                        ['Assistant service', health.data.ai.available],
                       ].map(([label, ok]) => (
                         <p key={String(label)} className="flex items-center justify-between text-[12px]">
                           <span className="text-muted-foreground">{label}</span>
@@ -299,7 +276,7 @@ export function AdminPage() {
                     )}
                     {health.data ? (
                       <p className="pt-1 text-[10.5px] text-muted-foreground">
-                        Node {health.data.nodeVersion} · uptime {Math.round(health.data.uptimeSeconds / 60)} min · RSS {formatBytes(health.data.memory.rss)}
+                        Node {health.data.nodeVersion}, uptime {Math.round(health.data.uptimeSeconds / 60)} min, memory {formatBytes(health.data.memory.rss)}
                       </p>
                     ) : null}
                   </CardContent>
@@ -338,7 +315,7 @@ export function AdminPage() {
             <CardContent className="flex flex-wrap gap-2">
               <div className="relative min-w-[240px] flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input value={userQuery} onChange={(event) => setUserQuery(event.target.value)} placeholder="Search email or name…" className="pl-8" />
+                <Input value={userQuery} onChange={(event) => setUserQuery(event.target.value)} placeholder="Search email or name" className="pl-8" />
               </div>
               <Select value={userRole} onValueChange={setUserRole}>
                 <SelectTrigger className="w-[170px]">
@@ -397,7 +374,7 @@ export function AdminPage() {
                       <TableCell className="max-w-[260px]">
                         <p className="truncate text-[12.5px] font-medium">{row.fullName}</p>
                         <p className="truncate text-[11px] text-muted-foreground">
-                          {row.email} {row.emailVerifiedAt ? '· verified' : '· unverified'}
+                          {row.email} ({row.emailVerifiedAt ? 'verified' : 'unverified'})
                         </p>
                       </TableCell>
                       <TableCell>
@@ -429,7 +406,7 @@ export function AdminPage() {
                         </Select>
                       </TableCell>
                       <TableCell className="text-[11.5px] text-muted-foreground">
-                        {row._count.documents} docs · {row._count.chatSessions} chats
+                        {row._count.documents} docs, {row._count.chatSessions} chats
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-[11px] text-muted-foreground">
                         {row.lastLoginAt ? relativeTime(row.lastLoginAt) : 'Never'}
@@ -505,7 +482,7 @@ export function AdminPage() {
                     <TableRow key={job.id}>
                       <TableCell className="max-w-[240px]">
                         <p className="truncate text-[12px] font-medium">{job.documentTitle}</p>
-                        <p className="truncate text-[10.5px] text-muted-foreground">{job.error ?? `${job.progress}% · ${job.logCount} log entries`}</p>
+                        <p className="truncate text-[10.5px] text-muted-foreground">{job.error ?? `${job.progress}% complete (${job.logCount} log entries)`}</p>
                       </TableCell>
                       <TableCell className="max-w-[180px] truncate text-[11px] text-muted-foreground">{job.ownerEmail}</TableCell>
                       <TableCell>
@@ -551,126 +528,9 @@ export function AdminPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="providers" className="space-y-3">
-          {providers.data?.config?.error ? (
-            <Alert variant="danger" title="AI service unavailable">
-              {providers.data.config.error}
-            </Alert>
-          ) : null}
-          <div className="grid gap-3 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Large language model</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-[12px] text-muted-foreground">
-                {providers.data?.config?.llm ? (
-                  <>
-                    <p className="flex items-center justify-between">
-                      Provider <Badge variant="outline">{providers.data.config.llm.provider}</Badge>
-                    </p>
-                    <p className="flex items-center justify-between">
-                      Model <span className="max-w-[200px] truncate text-foreground">{providers.data.config.llm.model ?? '—'}</span>
-                    </p>
-                    <p className="flex items-center justify-between">
-                      Configuration{' '}
-                      <Badge variant={providers.data.config.llm.configured ? 'success' : 'warning'}>
-                        {providers.data.config.llm.configured ? 'Configured' : 'Not configured'}
-                      </Badge>
-                    </p>
-                    {providers.data.config.llm.devProvider ? (
-                      <Alert variant="warning" title="Development provider active">
-                        Answers are extractive and labelled; no paid model calls are made.
-                      </Alert>
-                    ) : null}
-                  </>
-                ) : (
-                  <Skeleton className="h-20 w-full" />
-                )}
-                <Button variant="outline" size="sm" className="w-full" onClick={() => testProvider.mutate('llm')} loading={testProvider.isPending && testProvider.variables === 'llm'}>
-                  <KeyRound /> Test language model
-                </Button>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Embeddings</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-[12px] text-muted-foreground">
-                {providers.data?.config?.embedding ? (
-                  <>
-                    <p className="flex items-center justify-between">
-                      Provider <Badge variant="outline">{providers.data.config.embedding.provider}</Badge>
-                    </p>
-                    <p className="flex items-center justify-between">
-                      Model <span className="max-w-[200px] truncate text-foreground">{providers.data.config.embedding.model ?? '—'}</span>
-                    </p>
-                    <p className="flex items-center justify-between">
-                      Dimensions <span className="tabular-nums">{providers.data.config.embedding.dimensions}</span>
-                    </p>
-                    <p className="flex items-center justify-between">
-                      Configuration{' '}
-                      <Badge variant={providers.data.config.embedding.configured ? 'success' : 'warning'}>
-                        {providers.data.config.embedding.configured ? 'Configured' : 'Not configured'}
-                      </Badge>
-                    </p>
-                  </>
-                ) : (
-                  <Skeleton className="h-20 w-full" />
-                )}
-                <Button variant="outline" size="sm" className="w-full" onClick={() => testProvider.mutate('embedding')} loading={testProvider.isPending && testProvider.variables === 'embedding'}>
-                  <KeyRound /> Test embeddings
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
-
-          {providers.data?.config?.notes?.length ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Notes</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-1 text-[11.5px] text-muted-foreground">
-                {providers.data.config.notes.map((note) => (
-                  <p key={note}>• {note}</p>
-                ))}
-              </CardContent>
-            </Card>
-          ) : null}
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Registered providers</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {(providers.data?.providers ?? []).length === 0 ? (
-                <p className="text-[12px] text-muted-foreground">No provider records in the database.</p>
-              ) : (
-                providers.data?.providers?.map((provider) => (
-                  <div key={provider.id} className="flex items-center justify-between rounded-md border border-border p-2.5">
-                    <div>
-                      <p className="text-[12px] font-medium">
-                        {provider.name} <Badge variant="outline">{provider.kind}</Badge>
-                      </p>
-                      <p className="text-[10.5px] text-muted-foreground">
-                        {provider.models?.map((model) => `${model.name}${model.isDefault ? ' (default)' : ''}`).join(', ') || 'No models configured'}
-                      </p>
-                    </div>
-                    <Badge variant={provider.isActive ? 'success' : 'default'}>{provider.isActive ? 'Active' : 'Inactive'}</Badge>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-
-          <p className="text-[10.5px] text-muted-foreground">
-            Provider credentials are supplied through server environment variables. The admin panel never stores or displays secrets.
-          </p>
-        </TabsContent>
-
         <TabsContent value="usage" className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[12px] text-muted-foreground">Recorded AI usage across the platform.</p>
+            <p className="text-[12px] text-muted-foreground">Recorded assistant activity across the platform.</p>
             <Select value={usageDays} onValueChange={setUsageDays}>
               <SelectTrigger className="w-[150px]">
                 <SelectValue />
@@ -685,19 +545,19 @@ export function AdminPage() {
           </div>
           <Card>
             <CardHeader>
-              <CardTitle>Tokens per day</CardTitle>
+              <CardTitle>Requests per day</CardTitle>
             </CardHeader>
             <CardContent>
               {usage.isLoading ? (
                 <Skeleton className="h-56 w-full" />
               ) : (usage.data?.daily.length ?? 0) === 0 ? (
-                <EmptyState title="No usage recorded" description="AI calls will appear here once features are used." icon={<Activity className="size-5" />} />
+                <EmptyState title="No usage recorded" description="Activity will appear here once assistant features are used." icon={<Activity className="size-5" />} />
               ) : (
                 <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={usage.data?.daily}>
                       <defs>
-                        <linearGradient id="adminTokens" x1="0" y1="0" x2="0" y2="1">
+                        <linearGradient id="adminActivity" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="5%" stopColor="var(--color-primary)" stopOpacity={0.35} />
                           <stop offset="95%" stopColor="var(--color-primary)" stopOpacity={0} />
                         </linearGradient>
@@ -706,7 +566,7 @@ export function AdminPage() {
                       <XAxis dataKey="day" tick={{ fontSize: 10 }} stroke="var(--color-muted-foreground)" />
                       <YAxis tick={{ fontSize: 10 }} stroke="var(--color-muted-foreground)" />
                       <ChartTooltip contentStyle={{ fontSize: 12 }} />
-                      <Area type="monotone" dataKey="tokens" stroke="var(--color-primary)" fill="url(#adminTokens)" strokeWidth={2} />
+                      <Area type="monotone" dataKey="calls" stroke="var(--color-primary)" fill="url(#adminActivity)" strokeWidth={2} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
@@ -726,17 +586,15 @@ export function AdminPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Kind</TableHead>
-                        <TableHead>Calls</TableHead>
-                        <TableHead>Tokens</TableHead>
+                        <TableHead>Feature</TableHead>
+                        <TableHead>Requests</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {usage.data?.byKind.map((row) => (
                         <TableRow key={row.kind}>
                           <TableCell className="text-[11.5px]">{titleCase(row.kind)}</TableCell>
-                          <TableCell className="tabular-nums text-[11.5px]">{row.calls}</TableCell>
-                          <TableCell className="tabular-nums text-[11.5px]">{row.tokens.toLocaleString()}</TableCell>
+                          <TableCell className="tabular-nums text-[11.5px]">{row.calls.toLocaleString()}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -756,7 +614,7 @@ export function AdminPage() {
                     {usage.data?.topUsers.map((row) => (
                       <li key={row.userId ?? row.email} className="flex items-center justify-between gap-2 py-1.5 text-[11.5px]">
                         <span className="truncate text-muted-foreground">{row.email}</span>
-                        <span className="tabular-nums">{row.tokens.toLocaleString()}</span>
+                        <span className="tabular-nums">{row.calls.toLocaleString()}</span>
                       </li>
                     ))}
                   </ul>
@@ -769,7 +627,7 @@ export function AdminPage() {
         <TabsContent value="audit" className="space-y-3">
           <div className="relative max-w-sm">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input value={auditQuery} onChange={(event) => setAuditQuery(event.target.value)} placeholder="Filter by action or resource…" className="pl-8" />
+            <Input value={auditQuery} onChange={(event) => setAuditQuery(event.target.value)} placeholder="Filter by action or resource" className="pl-8" />
           </div>
           <Card>
             {audit.isLoading ? (
@@ -832,7 +690,7 @@ export function AdminPage() {
 
         <TabsContent value="settings" className="space-y-3">
           <Alert variant="info" title="Runtime configuration">
-            These values are stored in the database and read by the server. Provider keys are environment variables and are intentionally not editable here.
+            These values are stored on the server. Service credentials are configured through environment variables and are intentionally hidden.
           </Alert>
           {settings.isLoading ? (
             <Skeleton className="h-40 w-full" />

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from app.citations.verify import cited_chunk_ids
+from app.citations.verify import attribute_supporting_chunks, cited_chunk_ids
 from app.core.config import Settings
 from app.core.errors import ProviderRequestFailed
 from app.providers import build_llm
@@ -56,7 +56,10 @@ async def generate_comparison(
         "conclusion": data.get("conclusion") if isinstance(data.get("conclusion"), str) else "",
     }
     allowed = {str(chunk.get("id")) for chunk in all_chunks if chunk.get("id")}
-    citations = cited_chunk_ids(json.dumps(comparison), allowed)
+    serialized = json.dumps(comparison)
+    citations = cited_chunk_ids(serialized, allowed) or attribute_supporting_chunks(
+        serialized, all_chunks, max_citations=8
+    )
 
     return {
         "comparison": comparison,

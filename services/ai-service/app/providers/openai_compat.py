@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+import json
 import logging
 from typing import Any
 
@@ -59,6 +61,26 @@ class OpenAICompatibleClient:
             **self.extra_headers,
         }
 
+    def _raise_http_error(self, response: httpx.Response, body: Any, attempt: int) -> bool:
+        """Raise mapped provider errors, or return True when the caller should retry."""
+        message = _extract_error_message(body, response.status_code)
+        lowered = message.lower()
+
+        if response.status_code == 402 or "insufficient" in lowered or "quota" in lowered:
+            raise ProviderQuotaExhausted(
+                f"{self.provider_label} quota exhausted: {message}. Configure a free model or retry when the quota resets.",
+                detail={"status": response.status_code},
+            )
+        if response.status_code == 429:
+            if attempt < self.max_retries:
+                return True
+            raise ProviderRateLimited(message)
+        if response.status_code in (401, 403):
+            raise ProviderNotConfigured(f"{self.provider_label} rejected the API key: {message}")
+        if response.status_code in (500, 502, 503, 504) and attempt < self.max_retries:
+            return True
+        raise ProviderRequestFailed(f"{self.provider_label} request failed: {message}")
+
     async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
         last_error: Exception | None = None
@@ -73,29 +95,17 @@ class OpenAICompatibleClient:
                     body = response.json()
                 except Exception:  # noqa: BLE001 - provider may return plain text
                     body = {}
-                message = _extract_error_message(body, response.status_code)
-                lowered = message.lower()
-
-                if response.status_code == 402 or "insufficient" in lowered or "quota" in lowered:
-                    raise ProviderQuotaExhausted(
-                        f"{self.provider_label} quota exhausted: {message}. Configure a free model or retry when the quota resets.",
-                        detail={"status": response.status_code},
-                    )
-                if response.status_code == 429:
-                    if attempt < self.max_retries:
+                should_retry = self._raise_http_error(response, body, attempt)
+                if should_retry:
+                    if response.status_code == 429:
                         retry_after = response.headers.get("retry-after")
                         delay = float(retry_after) if retry_after and retry_after.isdigit() else 2.0 * (attempt + 1)
                         await asyncio.sleep(min(delay, 20))
-                        last_error = ProviderRateLimited(message)
-                        continue
-                    raise ProviderRateLimited(message)
-                if response.status_code in (401, 403):
-                    raise ProviderNotConfigured(f"{self.provider_label} rejected the API key: {message}")
-                if response.status_code in (500, 502, 503, 504) and attempt < self.max_retries:
-                    await asyncio.sleep(1.5 * (attempt + 1))
-                    last_error = ProviderRequestFailed(message)
+                        last_error = ProviderRateLimited(_extract_error_message(body, response.status_code))
+                    else:
+                        await asyncio.sleep(1.5 * (attempt + 1))
+                        last_error = ProviderRequestFailed(_extract_error_message(body, response.status_code))
                     continue
-                raise ProviderRequestFailed(f"{self.provider_label} request failed: {message}")
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 last_error = exc
                 if attempt < self.max_retries:
@@ -103,6 +113,61 @@ class OpenAICompatibleClient:
                     continue
                 raise ProviderRequestFailed(f"{self.provider_label} is unreachable: {exc}") from exc
         raise ProviderRequestFailed(str(last_error) if last_error else "Provider request failed")
+
+    async def _stream_post(self, path: str, payload: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+        url = f"{self.base_url}{path}"
+        last_error: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            emitted_any = False
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                    async with client.stream("POST", url, json=payload, headers=self._headers()) as response:
+                        if response.status_code != 200:
+                            raw = await response.aread()
+                            try:
+                                body = json.loads(raw.decode("utf-8", errors="ignore"))
+                            except Exception:  # noqa: BLE001 - provider may return plain text
+                                body = {}
+                            should_retry = self._raise_http_error(response, body, attempt)
+                            if should_retry:
+                                if response.status_code == 429:
+                                    retry_after = response.headers.get("retry-after")
+                                    delay = (
+                                        float(retry_after)
+                                        if retry_after and retry_after.isdigit()
+                                        else 2.0 * (attempt + 1)
+                                    )
+                                    await asyncio.sleep(min(delay, 20))
+                                    last_error = ProviderRateLimited(_extract_error_message(body, response.status_code))
+                                else:
+                                    await asyncio.sleep(1.5 * (attempt + 1))
+                                    last_error = ProviderRequestFailed(_extract_error_message(body, response.status_code))
+                                continue
+
+                        async for line in response.aiter_lines():
+                            stripped = line.strip()
+                            if not stripped or not stripped.startswith("data:"):
+                                continue
+                            data_part = stripped[5:].strip()
+                            if data_part == "[DONE]":
+                                return
+                            try:
+                                event_obj = json.loads(data_part)
+                            except Exception:  # noqa: BLE001 - skip malformed keepalives
+                                continue
+                            if isinstance(event_obj, dict) and event_obj.get("error"):
+                                err_msg = _extract_error_message(event_obj, 502)
+                                raise ProviderRequestFailed(f"{self.provider_label} stream error: {err_msg}")
+                            emitted_any = True
+                            yield event_obj
+                        return
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_error = exc
+                if not emitted_any and attempt < self.max_retries:
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                    continue
+                raise ProviderRequestFailed(f"{self.provider_label} is unreachable: {exc}") from exc
+        raise ProviderRequestFailed(str(last_error) if last_error else "Provider stream failed")
 
 
 class HostedLLM:
@@ -203,6 +268,81 @@ class HostedLLM:
             except (ProviderRateLimited, ProviderRequestFailed, ProviderNotConfigured) as exc:
                 last_error = exc
                 logger.warning("LLM attempt failed model=%s: %s", model, exc)
+                continue
+
+        if last_error:
+            raise last_error
+        raise ProviderRequestFailed("No language model is available")
+
+    async def stream_complete(
+        self,
+        system: str,
+        user: str,
+        *,
+        max_tokens: int = 1600,
+        temperature: float = 0.1,
+    ) -> AsyncIterator[dict[str, Any]]:
+        models = [self.model] + ([self.fallback_model] if self.fallback_model else [])
+        last_error: Exception | None = None
+
+        for model in models:
+            payload: dict[str, Any] = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "stream": True,
+            }
+            chunks: list[str] = []
+            resolved_model = model
+            raw_usage: dict[str, Any] = {}
+            emitted_text = False
+            try:
+                async for event_obj in self._client._stream_post("/chat/completions", payload):
+                    if event_obj.get("model"):
+                        resolved_model = str(event_obj["model"])
+                    if isinstance(event_obj.get("usage"), dict):
+                        raw_usage = event_obj["usage"]
+                    choice = (event_obj.get("choices") or [{}])[0]
+                    delta = choice.get("delta") or {}
+                    piece = delta.get("content") or ""
+                    if piece:
+                        emitted_text = True
+                        chunks.append(piece)
+                        yield {"type": "token", "text": piece}
+
+                full_text = "".join(chunks)
+                if not full_text.strip():
+                    raise ProviderRequestFailed("The language model returned an empty response")
+                usage = Usage(
+                    prompt_tokens=int(raw_usage.get("prompt_tokens") or _estimate_tokens(system + user)),
+                    completion_tokens=int(raw_usage.get("completion_tokens") or _estimate_tokens(full_text)),
+                    total_tokens=int(raw_usage.get("total_tokens") or 0),
+                )
+                if usage.total_tokens == 0:
+                    usage.total_tokens = usage.prompt_tokens + usage.completion_tokens
+                yield {
+                    "type": "done",
+                    "response": LLMResponse(
+                        text=full_text,
+                        provider=self.name,
+                        model=resolved_model,
+                        usage=usage,
+                        raw=None,
+                    ),
+                }
+                return
+            except ProviderQuotaExhausted as exc:
+                last_error = exc
+                break
+            except (ProviderRateLimited, ProviderRequestFailed, ProviderNotConfigured) as exc:
+                last_error = exc
+                logger.warning("LLM stream attempt failed model=%s: %s", model, exc)
+                if emitted_text:
+                    raise exc
                 continue
 
         if last_error:

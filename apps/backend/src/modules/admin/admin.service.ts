@@ -9,7 +9,7 @@ import { recordAudit } from '../../services/audit.service';
 import { logger } from '../../config/logger';
 
 export async function adminStats() {
-  const [users, documents, chunks, jobs, storageAgg, searches, chats, tokens] = await Promise.all([
+  const [users, documents, chunks, jobs, storageAgg, searches, chats] = await Promise.all([
     prisma.user.groupBy({ by: ['status'], _count: { _all: true } }),
     prisma.document.groupBy({ by: ['status'], where: { deletedAt: null }, _count: { _all: true } }),
     prisma.documentChunk.count(),
@@ -17,7 +17,6 @@ export async function adminStats() {
     prisma.document.aggregate({ where: { deletedAt: null }, _sum: { fileSize: true } }),
     prisma.searchQuery.count(),
     prisma.chatMessage.count({ where: { role: 'USER' } }),
-    prisma.aIUsageLog.aggregate({ _sum: { totalTokens: true }, where: { success: true } }),
   ]);
 
   let bucket: { totalObjects: number; totalBytes: number } | null = null;
@@ -43,7 +42,6 @@ export async function adminStats() {
       byStatus: Object.fromEntries(jobs.map((r) => [r.status, r._count._all])),
     },
     research: { searches, chatQuestions: chats },
-    ai: { totalTokens: tokens._sum.totalTokens ?? 0 },
     storage: bucket,
   };
 }
@@ -227,10 +225,9 @@ export async function usageStats(days = 14) {
   const since = new Date(Date.now() - (days - 1) * 24 * 60 * 60 * 1000);
   since.setHours(0, 0, 0, 0);
 
-  const [daily, byKind, byModel, topUsers] = await Promise.all([
-    prisma.$queryRaw<Array<{ day: string; tokens: bigint; calls: bigint }>>`
+  const [daily, byKind, topUsers] = await Promise.all([
+    prisma.$queryRaw<Array<{ day: string; calls: bigint }>>`
       SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day,
-             COALESCE(SUM("totalTokens"), 0)::bigint AS tokens,
              COUNT(*)::bigint AS calls
       FROM "AIUsageLog"
       WHERE "createdAt" >= ${since}
@@ -240,20 +237,13 @@ export async function usageStats(days = 14) {
     prisma.aIUsageLog.groupBy({
       by: ['kind'],
       where: { createdAt: { gte: since } },
-      _sum: { totalTokens: true },
-      _count: { _all: true },
-    }),
-    prisma.aIUsageLog.groupBy({
-      by: ['provider', 'model'],
-      where: { createdAt: { gte: since } },
-      _sum: { totalTokens: true },
       _count: { _all: true },
     }),
     prisma.aIUsageLog.groupBy({
       by: ['userId'],
       where: { createdAt: { gte: since }, userId: { not: null } },
-      _sum: { totalTokens: true },
-      orderBy: { _sum: { totalTokens: 'desc' } },
+      _count: { _all: true },
+      orderBy: { _count: { userId: 'desc' } },
       take: 10,
     }),
   ]);
@@ -266,19 +256,13 @@ export async function usageStats(days = 14) {
   const userMap = new Map(users.map((u) => [u.id, u]));
 
   return {
-    daily: daily.map((d) => ({ day: d.day, tokens: Number(d.tokens), calls: Number(d.calls) })),
-    byKind: byKind.map((k) => ({ kind: k.kind, tokens: k._sum.totalTokens ?? 0, calls: k._count._all })),
-    byModel: byModel.map((m) => ({
-      provider: m.provider,
-      model: m.model,
-      tokens: m._sum.totalTokens ?? 0,
-      calls: m._count._all,
-    })),
+    daily: daily.map((d) => ({ day: d.day, calls: Number(d.calls) })),
+    byKind: byKind.map((k) => ({ kind: k.kind, calls: k._count._all })),
     topUsers: topUsers.map((u) => ({
       userId: u.userId,
       email: u.userId ? userMap.get(u.userId)?.email ?? 'unknown' : 'deleted user',
       name: u.userId ? userMap.get(u.userId)?.fullName ?? '' : '',
-      tokens: u._sum.totalTokens ?? 0,
+      calls: u._count._all,
     })),
   };
 }
@@ -358,8 +342,8 @@ export async function systemHealth() {
     queueHealth(),
     aiClient
       .health()
-      .then((h) => ({ available: true, ...h }))
-      .catch(() => ({ available: false, providers: null })),
+      .then(() => ({ available: true }))
+      .catch(() => ({ available: false })),
   ]);
 
   return {

@@ -1,12 +1,21 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/prisma';
+import { env } from '../../config/env';
 import { asyncHandler, getPagination, paginated } from '../../utils/http';
 import { validate } from '../../middleware/validate';
 import { authenticate, currentUser } from '../../middleware/auth';
 import { aiLimiter } from '../../middleware/rateLimit';
-import { hybridRetrieve, assertOwnedDocuments, type RetrievalMode } from '../../services/retrieval.service';
-import { logAIUsage } from '../../services/usage.service';
+import {
+  assertOwnedDocuments,
+  enrichContextNeighbors,
+  hybridRetrieve,
+  type RetrievalMode,
+} from '../../services/retrieval.service';
+import { sanitizeReadableResponse, verifyStoredChunkIds } from '../../services/citation.service';
+import { NO_EVIDENCE_ANSWER, streamGroundedAnswer } from '../../services/rag.service';
+import { assertTokenBudget, logAIUsage } from '../../services/usage.service';
+import { auditFromRequest } from '../../services/audit.service';
 
 export const searchRouter = Router();
 searchRouter.use(authenticate);
@@ -107,6 +116,7 @@ searchRouter.post(
         score: chunk.score,
         denseRank: chunk.denseRank ?? null,
         keywordRank: chunk.keywordRank ?? null,
+        phraseRank: chunk.phraseRank ?? null,
         pageCount: docMap.get(chunk.documentId)?.pageCount ?? null,
       })),
       pagination: {
@@ -124,6 +134,199 @@ searchRouter.post(
         notes: result.notes,
       },
     });
+  }),
+);
+
+const searchAnswerSchema = searchSchema.extend({
+  query: z.string().trim().min(3, 'Enter at least 3 characters').max(1000),
+});
+
+const promoteToChatSchema = z.object({
+  query: z.string().trim().min(2).max(4000),
+  answer: z.string().trim().min(1).max(20000),
+  documentIds: z.array(z.string().uuid()).max(50).optional(),
+  citationChunkIds: z.array(z.string().uuid()).max(20).optional(),
+});
+
+searchRouter.post(
+  '/answer',
+  aiLimiter,
+  validate(searchAnswerSchema),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const body = req.body as z.infer<typeof searchAnswerSchema>;
+
+    await assertTokenBudget(user.id);
+    if (body.documentIds?.length) {
+      await assertOwnedDocuments(user.id, body.documentIds);
+    }
+
+    const retrieval = await hybridRetrieve({
+      userId: user.id,
+      query: body.query,
+      documentIds: body.documentIds,
+      mode: body.mode as RetrievalMode,
+      limit: env.AI_MAX_CONTEXT_CHUNKS,
+      allowBroadDocumentSampling: false,
+      filters: {
+        court: body.court,
+        judge: body.judge,
+        provision: body.provision,
+        tagNames: body.tags,
+        decisionFrom: body.decisionFrom ? new Date(body.decisionFrom) : undefined,
+        decisionTo: body.decisionTo ? new Date(body.decisionTo) : undefined,
+      },
+    });
+    const chunks = await enrichContextNeighbors(
+      user.id,
+      retrieval.chunks,
+      env.AI_MAX_CONTEXT_CHUNKS,
+    );
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const send = (event: string, data: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    let closed = false;
+    req.on('close', () => {
+      closed = true;
+    });
+
+    try {
+      send('start', { query: body.query });
+      if (chunks.length === 0) {
+        send('done', {
+          content: NO_EVIDENCE_ANSWER,
+          citations: [],
+          insufficientEvidence: true,
+          evidenceQuality: 'insufficient',
+          retrieval: {
+            denseUsed: retrieval.denseUsed,
+            keywordUsed: retrieval.keywordUsed,
+            phraseUsed: retrieval.phraseUsed,
+            used: 0,
+            notes: retrieval.notes,
+          },
+          rejectedCitationCount: 0,
+          usedDocumentIds: [],
+        });
+        return;
+      }
+
+      const scope =
+        body.documentIds?.length === 1
+          ? 'document'
+          : body.documentIds && body.documentIds.length > 1
+            ? 'multi'
+            : 'library';
+
+      const result = await streamGroundedAnswer({
+        userId: user.id,
+        question: body.query,
+        chunks,
+        scope,
+        usageKind: 'SEARCH',
+        onToken: (text) => {
+          if (!closed) send('token', { text });
+        },
+      });
+
+      const usedDocumentIds = Array.from(
+        new Set(result.citations.map((c) => c.documentId)),
+      );
+
+      send('done', {
+        content: result.content,
+        citations: result.citations,
+        insufficientEvidence: result.insufficientEvidence,
+        evidenceQuality: result.evidenceQuality,
+        retrieval: {
+          denseUsed: retrieval.denseUsed,
+          keywordUsed: retrieval.keywordUsed,
+          phraseUsed: retrieval.phraseUsed,
+          used: chunks.length,
+          notes: retrieval.notes,
+        },
+        rejectedCitationCount: result.rejectedCitationCount,
+        usedDocumentIds,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not synthesize an answer for this search';
+      send('error', { message });
+    } finally {
+      res.end();
+    }
+  }),
+);
+
+searchRouter.post(
+  '/promote-to-chat',
+  validate(promoteToChatSchema),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const body = req.body as z.infer<typeof promoteToChatSchema>;
+
+    const docIds = body.documentIds?.length ? Array.from(new Set(body.documentIds)) : [];
+    if (docIds.length > 0) {
+      await assertOwnedDocuments(user.id, docIds);
+    }
+
+    const verifiedCitations = body.citationChunkIds?.length
+      ? await verifyStoredChunkIds(body.citationChunkIds, user.id)
+      : [];
+    const cleanAnswer = sanitizeReadableResponse(body.answer) || NO_EVIDENCE_ANSWER;
+
+    const session = await prisma.$transaction(async (tx) => {
+      const created = await tx.chatSession.create({
+        data: {
+          ownerId: user.id,
+          title: body.query.slice(0, 90),
+          documents: docIds.length
+            ? { create: docIds.map((documentId) => ({ documentId })) }
+            : undefined,
+        },
+      });
+      await tx.chatMessage.create({
+        data: {
+          sessionId: created.id,
+          role: 'USER',
+          content: body.query,
+          status: 'COMPLETE',
+        },
+      });
+      const assistantMessage = await tx.chatMessage.create({
+        data: {
+          sessionId: created.id,
+          role: 'ASSISTANT',
+          content: cleanAnswer,
+          status: 'COMPLETE',
+        },
+      });
+      if (verifiedCitations.length > 0) {
+        await tx.messageCitation.createMany({
+          data: verifiedCitations.map((c) => ({
+            messageId: assistantMessage.id,
+            chunkId: c.chunkId,
+            documentId: c.documentId,
+            pageNumber: c.pageNumber,
+            paragraphNumber: c.paragraphNumber,
+            excerpt: c.excerpt.slice(0, 2000),
+            verified: true,
+            rank: c.rank,
+          })),
+        });
+      }
+      return created;
+    });
+
+    await auditFromRequest(req, 'chat.session_created', 'ChatSession', session.id);
+    res.status(201).json({ id: session.id });
   }),
 );
 

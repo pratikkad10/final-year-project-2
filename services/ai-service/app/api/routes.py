@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import time
@@ -16,7 +15,7 @@ from app.core.security import require_internal_key
 from app.ingestion.pdf import extract_pdf
 from app.providers import build_embeddings, provider_status
 from app.providers import build_llm
-from app.rag.answer import generate_answer
+from app.rag.answer import generate_answer, rewrite_query, stream_answer_events
 from app.rag.compare import generate_comparison
 from app.rag.summary import generate_summary
 from app.schemas.requests import (
@@ -27,6 +26,7 @@ from app.schemas.requests import (
     EmbedRequest,
     MetadataRequest,
     ProviderTestRequest,
+    RewriteQueryRequest,
     SummaryRequest,
 )
 
@@ -151,6 +151,17 @@ async def answer(payload: AnswerRequest) -> dict:
     )
 
 
+@router.post("/rag/rewrite-query")
+async def rewrite_query_endpoint(payload: RewriteQueryRequest) -> dict:
+    settings = get_settings()
+    rewritten = await rewrite_query(
+        payload.question,
+        [turn.model_dump() for turn in payload.conversation],
+        settings,
+    )
+    return {"rewrittenQuery": rewritten}
+
+
 @router.post("/rag/summary")
 async def summary(payload: SummaryRequest) -> dict:
     settings = get_settings()
@@ -173,20 +184,13 @@ async def stream(payload: AnswerRequest) -> StreamingResponse:
 
     async def generator():
         try:
-            result = await generate_answer(
+            async for event_name, event_data in stream_answer_events(
                 payload.question,
                 payload.chunks,
                 [turn.model_dump() for turn in payload.conversation],
                 settings,
-            )
-            answer_text = result.get("answer", "")
-            # The answer is verified end-to-end before being streamed; the client
-            # receives progressive text and a final verified payload.
-            step = 24
-            for index in range(0, len(answer_text), step):
-                yield _sse("token", {"text": answer_text[index : index + step]})
-                await asyncio.sleep(0.004)
-            yield _sse("done", result)
+            ):
+                yield _sse(event_name, event_data)
         except ServiceError as exc:
             logger.warning("Streaming failed: %s", exc.message)
             yield _sse("error", {"message": exc.message, "code": exc.code})

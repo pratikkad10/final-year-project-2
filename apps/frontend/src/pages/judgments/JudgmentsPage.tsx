@@ -13,9 +13,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { notify } from '@/lib/notify';
-import { api } from '@/lib/api';
+import { api, apiBlob } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { formatBytes, formatDate, relativeTime } from '@/lib/utils';
+import { downloadBlob, formatBytes, formatDate, relativeTime } from '@/lib/utils';
 import type { DocumentSummary, Paginated, Tag } from '@/types/api';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, Skeleton, StatusBadge } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -37,11 +37,11 @@ import {
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
-  { value: 'PROCESSED', label: 'Processed' },
-  { value: 'PROCESSING', label: 'Processing' },
+  { value: 'PROCESSED', label: 'Ready' },
+  { value: 'PROCESSING', label: 'Preparing' },
   { value: 'QUEUED', label: 'Queued' },
   { value: 'FAILED', label: 'Failed' },
-  { value: 'OCR_REQUIRED', label: 'OCR required' },
+  { value: 'OCR_REQUIRED', label: 'Scanned PDF' },
   { value: 'ARCHIVED', label: 'Archived' },
 ];
 
@@ -118,10 +118,10 @@ export function JudgmentsPage() {
 
   const download = async (doc: DocumentSummary) => {
     try {
-      const result = await api<{ url: string }>(`/documents/${doc.id}/file`);
-      window.open(result.url, '_blank', 'noopener');
+      const blob = await apiBlob(`/documents/${doc.id}/download`);
+      downloadBlob(blob, doc.originalFileName);
     } catch (err) {
-      notify.error(err, 'Could not create a download link');
+      notify.error(err, 'Could not download judgment');
     }
   };
 
@@ -161,7 +161,7 @@ export function JudgmentsPage() {
             <Input
               defaultValue={query}
               key={`search-${query}`}
-              placeholder="Search by case name, number, court or keyword…"
+              placeholder="Search by case name, number, court, or keyword"
               className="pl-8"
               onKeyDown={(event) => {
                 if (event.key === 'Enter') update({ query: (event.target as HTMLInputElement).value });
@@ -225,7 +225,7 @@ export function JudgmentsPage() {
                 <SelectItem value="uploadedAt:desc">Newest uploaded</SelectItem>
                 <SelectItem value="uploadedAt:asc">Oldest uploaded</SelectItem>
                 <SelectItem value="decisionDate:desc">Newest decision</SelectItem>
-                <SelectItem value="title:asc">Title A–Z</SelectItem>
+                <SelectItem value="title:asc">Title A to Z</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -315,9 +315,9 @@ export function JudgmentsPage() {
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="max-w-[180px] truncate text-muted-foreground">{doc.metadata?.court ?? '—'}</TableCell>
+                    <TableCell className="max-w-[180px] truncate text-muted-foreground">{doc.metadata?.court ?? '-'}</TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{formatDate(doc.metadata?.decisionDate)}</TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">{doc.pageCount || '—'}</TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">{doc.pageCount || '-'}</TableCell>
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>

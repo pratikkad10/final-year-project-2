@@ -47,11 +47,19 @@ def select_context(chunks: list[dict], *, max_chunks: int = 12, max_chars: int =
 def format_context(chunks: list[dict]) -> str:
     blocks: list[str] = []
     for chunk in chunks:
+        meta_parts = [f'Title: "{chunk.get("documentTitle", "Untitled")}"']
+        if chunk.get("court"):
+            meta_parts.append(f'Court: {chunk["court"]}')
+        if chunk.get("caseNumber"):
+            meta_parts.append(f'Case: {chunk["caseNumber"]}')
+        if chunk.get("decisionDate"):
+            meta_parts.append(f'Date: {str(chunk["decisionDate"])[:10]}')
         page = chunk.get("pageNumber")
+        if page is not None:
+            meta_parts.append(f"Page {page}")
         para = chunk.get("paragraphNumber")
-        header = (
-            f'[CHUNK id="{chunk.get("id")}"] "{chunk.get("documentTitle", "Untitled")}" '
-            f"— page {page}{f', paragraph {para}' if para else ''}"
-        )
+        if para:
+            meta_parts.append(f"Paragraph {para}")
+        header = f'[CHUNK id="{chunk.get("id")}"] ' + " | ".join(meta_parts)
         blocks.append(f"{header}\n{chunk.get('text', '').strip()}")
     return "\n\n---\n\n".join(blocks)

@@ -59,9 +59,9 @@ const STATUS_MAP: Record<DocumentStatus, { label: string; variant: 'default' | '
   PENDING: { label: 'Pending', variant: 'default' },
   UPLOADED: { label: 'Uploaded', variant: 'outline' },
   QUEUED: { label: 'Queued', variant: 'warning' },
-  PROCESSING: { label: 'Processing', variant: 'primary' },
-  OCR_REQUIRED: { label: 'OCR required', variant: 'warning' },
-  PROCESSED: { label: 'Processed', variant: 'success' },
+  PROCESSING: { label: 'Preparing', variant: 'primary' },
+  OCR_REQUIRED: { label: 'Scanned PDF', variant: 'warning' },
+  PROCESSED: { label: 'Ready', variant: 'success' },
   FAILED: { label: 'Failed', variant: 'danger' },
   ARCHIVED: { label: 'Archived', variant: 'default' },
 };
@@ -165,7 +165,7 @@ export function Spinner({ className }: { className?: string }) {
 export function LoadingBlock({ label = 'Loading' }: { label?: string }) {
   return (
     <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-      <Spinner /> {label}…
+      <Spinner /> {label}
     </div>
   );
 }

@@ -232,10 +232,10 @@ export function SettingsPage() {
                         {session.current ? 'This device' : 'Other session'}
                       </p>
                       <p className="mt-0.5 line-clamp-1 text-[10.5px] text-muted-foreground" title={session.userAgent ?? undefined}>
-                        {session.userAgent ?? 'Unknown device'} · {session.ipAddress ?? 'IP not recorded'}
+                        {session.userAgent ?? 'Unknown device'}, {session.ipAddress ?? 'IP not recorded'}
                       </p>
                       <p className="text-[10.5px] text-muted-foreground">
-                        Started {relativeTime(session.createdAt)} · expires {formatDateTime(session.expiresAt)}
+                        Started {relativeTime(session.createdAt)}, expires {formatDateTime(session.expiresAt)}
                       </p>
                     </div>
                     <Button variant="ghost" size="sm" onClick={() => revoke.mutate(session.id)} loading={revoke.isPending && revoke.variables === session.id}>
@@ -286,7 +286,7 @@ export function SettingsPage() {
               </p>
               <p className="flex justify-between gap-2">
                 <span>Last sign in</span>
-                <span className="text-foreground">{user.lastLoginAt ? relativeTime(user.lastLoginAt) : '—'}</span>
+                <span className="text-foreground">{user.lastLoginAt ? relativeTime(user.lastLoginAt) : '-'}</span>
               </p>
               {user.permissions.length ? (
                 <div className="pt-2">

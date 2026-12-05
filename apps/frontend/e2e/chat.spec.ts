@@ -18,5 +18,5 @@ test('asks a scoped question and receives verified citations', async ({ page }) 
   await expect(page.getByText(/Verified sources \(/)).toBeVisible({ timeout: 45_000 });
   const sources = page.getByText(/Verified sources \(/);
   await expect(sources).toBeVisible();
-  await expect(page.getByText(/Answer grounded in \d+ verified source/)).toBeVisible();
+  await expect(page.getByText(/Supported by \d+ verified source/)).toBeVisible();
 });

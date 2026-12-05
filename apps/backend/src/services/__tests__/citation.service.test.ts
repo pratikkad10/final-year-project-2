@@ -14,7 +14,14 @@ vi.mock('../../config/logger', () => ({
   logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 
-import { applyVerifiedCitations, verifyCitations, type VerifiedCitation } from '../citation.service';
+import {
+  applyVerifiedCitations,
+  inferSupportingChunkIds,
+  normalizeStoredSummary,
+  sanitizeReadableResponse,
+  verifyCitations,
+  type VerifiedCitation,
+} from '../citation.service';
 
 const OWNED_CHUNK = '11111111-1111-4111-8111-111111111111';
 const FOREIGN_CHUNK = '22222222-2222-4222-8222-222222222222';
@@ -139,5 +146,57 @@ describe('applyVerifiedCitations', () => {
     const result = applyVerifiedCitations('Answer [[chunk:not-a-real-id]] tail', []);
     expect(result.content).toBe('Answer  tail');
     expect(result.citations).toEqual([]);
+  });
+
+  it('handles double-bracketed UUIDs without chunk prefix and strips residual UUIDs in readable output', () => {
+    const content = `Suit decreed [[${OWNED_CHUNK}]].\n\n## Sources\n- ${FOREIGN_CHUNK} \u2013 Extra note.`;
+    const result = applyVerifiedCitations(content, [citation]);
+    const cleaned = sanitizeReadableResponse(result.content);
+
+    expect(cleaned).toContain('Suit decreed [1].');
+    expect(cleaned).not.toContain(OWNED_CHUNK);
+    expect(cleaned).not.toContain(FOREIGN_CHUNK);
+    expect(cleaned).toContain('- Extra note.');
+  });
+
+  it('removes AI-generated em dashes, middots, bullet glyphs, and trailing ellipses while preserving numeric ranges', () => {
+    const cleaned = sanitizeReadableResponse(
+      'The claim \u2014 covering 2014\u20132018 \u2014 was partly decreed \u2013 see Exhibit 76\u2026\n\u2022 Confirmed on page 4 \u00b7 upheld in appeal',
+    );
+
+    expect(cleaned).toContain('The claim, covering 2014-2018, was partly decreed, see Exhibit 76.');
+    expect(cleaned).toContain('- Confirmed on page 4, upheld in appeal');
+    expect(cleaned).not.toMatch(/[\u2014\u2013\u2026\u00b7\u2022]/);
+  });
+
+  it('preserves attributed verified sources when answer text omits inline markers', () => {
+    const inferred = inferSupportingChunkIds(
+      'On page 3, bail was granted to the appellant upon bond.',
+      [
+        { id: FOREIGN_CHUNK, pageNumber: 1, text: 'Unrelated preliminary notice of appearance.' },
+        { id: OWNED_CHUNK, pageNumber: 3, text: 'The appellant shall be released on bail.' },
+      ],
+    );
+    expect(inferred).toEqual([OWNED_CHUNK]);
+
+    const result = applyVerifiedCitations('The appellant was granted bail.', [citation]);
+    expect(result.citations).toHaveLength(1);
+    expect(result.citations[0]?.chunkId).toBe(OWNED_CHUNK);
+  });
+
+  it('normalizes legacy cached summaries to clear insufficientEvidence, provider, model, and stale markers', () => {
+    const normalized = normalizeStoredSummary({
+      caseOverview: `Bail granted [[chunk:${OWNED_CHUNK}]].`,
+      citations: [citation],
+      insufficientEvidence: true,
+      provider: 'openrouter',
+      model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    }) as Record<string, unknown>;
+
+    expect(normalized.caseOverview).toBe('Bail granted [1].');
+    expect(normalized.insufficientEvidence).toBe(false);
+    expect(normalized.citations).toHaveLength(1);
+    expect(normalized.provider).toBeUndefined();
+    expect(normalized.model).toBeUndefined();
   });
 });

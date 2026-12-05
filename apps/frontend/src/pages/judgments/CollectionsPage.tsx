@@ -1,14 +1,38 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderPlus, Layers, Plus, Trash2, X } from 'lucide-react';
+import {
+  ArrowRight,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Layers,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { cn, relativeTime } from '@/lib/utils';
 import type { Collection, DocumentSummary } from '@/types/api';
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Skeleton, StatusBadge } from '@/components/ui/card';
+import { Alert, Badge, Button, Card, EmptyState, PageHeader, Skeleton, StatusBadge } from '@/components/ui/card';
 import { Field, Input, Textarea } from '@/components/ui/input';
-import { ConfirmDialog, Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/overlays';
+import {
+  ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/overlays';
 import { DocumentPicker } from '@/components/DocumentPicker';
 
 export function CollectionsPage() {
@@ -16,10 +40,24 @@ export function CollectionsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [editTarget, setEditTarget] = useState<Collection | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
   const [openCollection, setOpenCollection] = useState<Collection | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Collection | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
+
+  const openCollectionModal = (collection: Collection) => {
+    setOpenCollection(collection);
+    setSelected([]);
+  };
+
+  const openEditModal = (collection: Collection) => {
+    setEditTarget(collection);
+    setEditName(collection.name);
+    setEditDescription(collection.description ?? '');
+  };
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['collections'],
@@ -42,6 +80,20 @@ export function CollectionsPage() {
       setCreateOpen(false);
       setName('');
       setDescription('');
+      void queryClient.invalidateQueries({ queryKey: ['collections'] });
+    },
+    onError: (err: Error) => notify.error(err),
+  });
+
+  const update = useMutation({
+    mutationFn: () =>
+      api(`/collections/${editTarget?.id}`, {
+        method: 'PATCH',
+        json: { name: editName.trim(), description: editDescription.trim() },
+      }),
+    onSuccess: () => {
+      notify.success('Collection updated');
+      setEditTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['collections'] });
     },
     onError: (err: Error) => notify.error(err),
@@ -103,9 +155,9 @@ export function CollectionsPage() {
           </button>
         </Alert>
       ) : isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (
-            <Skeleton key={index} className="h-32" />
+            <Skeleton key={index} className="h-44 rounded-lg" />
           ))}
         </div>
       ) : data?.items.length === 0 ? (
@@ -120,33 +172,85 @@ export function CollectionsPage() {
           }
         />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {data?.items.map((collection) => (
-            <Card key={collection.id} className="flex flex-col">
-              <CardHeader className="flex-row items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <CardTitle className="truncate">{collection.name}</CardTitle>
-                  <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">
-                    {collection.description || 'No description'}
-                  </p>
+            <Card
+              key={collection.id}
+              className="group flex flex-col justify-between transition-colors hover:border-foreground/20"
+            >
+              <div className="p-5 pb-4">
+                <div className="flex items-start justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openCollectionModal(collection)}
+                    className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                      <Folder className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-[14px] font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
+                        {collection.name}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        Updated {relativeTime(collection.updatedAt)}
+                      </p>
+                    </div>
+                  </button>
+
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${collection.name}`}>
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      <DropdownMenuItem onSelect={() => openCollectionModal(collection)}>
+                        <FolderOpen /> Open collection
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => openEditModal(collection)}>
+                        <Pencil /> Edit details
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          openCollectionModal(collection);
+                          setAddOpen(true);
+                        }}
+                      >
+                        <Plus /> Add judgments
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem destructive onSelect={() => setDeleteTarget(collection)}>
+                        <Trash2 /> Delete collection
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
-                <Button variant="ghost" size="icon-sm" aria-label={`Delete ${collection.name}`} onClick={() => setDeleteTarget(collection)}>
-                  <Trash2 />
-                </Button>
-              </CardHeader>
-              <CardContent className="flex flex-1 flex-col justify-between gap-3">
-                <Badge variant="outline">{collection.documentCount} judgments</Badge>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setOpenCollection(collection);
-                    setSelected([]);
-                  }}
+
+                <p
+                  className={cn(
+                    'mt-3.5 line-clamp-2 min-h-[2.4rem] text-[12.5px] leading-relaxed',
+                    collection.description ? 'text-muted-foreground' : 'italic text-muted-foreground/70',
+                  )}
                 >
-                  Open collection
+                  {collection.description || 'No description added.'}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 border-t border-border/70 px-5 py-3">
+                <Badge variant="default" className="w-fit gap-1.5 font-medium">
+                  <FileText className="size-3" />
+                  {quantity(collection.documentCount, 'judgment')}
+                </Badge>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1 px-2.5 text-[12px] text-foreground hover:bg-accent"
+                  onClick={() => openCollectionModal(collection)}
+                >
+                  Open <ArrowRight className="size-3.5" />
                 </Button>
-              </CardContent>
+              </div>
             </Card>
           ))}
         </div>
@@ -157,7 +261,7 @@ export function CollectionsPage() {
           <DialogHeader title="New collection" description="A collection can hold any number of judgments from your library." />
           <div className="space-y-3">
             <Field label="Name">
-              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Anticipatory bail · financial fraud" />
+              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Anticipatory bail and financial fraud" />
             </Field>
             <Field label="Description (optional)">
               <Textarea rows={3} value={description} onChange={(event) => setDescription(event.target.value)} />
@@ -169,6 +273,28 @@ export function CollectionsPage() {
             </Button>
             <Button onClick={() => create.mutate()} loading={create.isPending} disabled={name.trim().length === 0}>
               Create collection
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(editTarget)} onOpenChange={(open) => !open && setEditTarget(null)}>
+        <DialogContent>
+          <DialogHeader title="Edit collection" description="Update the collection name or description." />
+          <div className="space-y-3">
+            <Field label="Name">
+              <Input value={editName} onChange={(event) => setEditName(event.target.value)} />
+            </Field>
+            <Field label="Description (optional)">
+              <Textarea rows={3} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} />
+            </Field>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditTarget(null)}>
+              Cancel
+            </Button>
+            <Button onClick={() => update.mutate()} loading={update.isPending} disabled={editName.trim().length === 0}>
+              Save changes
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -197,7 +323,7 @@ export function CollectionsPage() {
                     <Link to={`/judgments/${doc.id}`} className="truncate text-[12.5px] font-medium hover:underline">
                       {doc.title}
                     </Link>
-                    <p className="text-[11px] text-muted-foreground">{doc.pageCount} pages</p>
+                    <p className="text-[11px] text-muted-foreground">{quantity(doc.pageCount, 'page')}</p>
                   </div>
                   <StatusBadge status={doc.status} />
                   <Button
@@ -232,7 +358,7 @@ export function CollectionsPage() {
               Cancel
             </Button>
             <Button onClick={() => addDocuments.mutate()} loading={addDocuments.isPending} disabled={selected.length === 0}>
-              Add {selected.length || ''} judgments
+              {selected.length > 0 ? `Add ${quantity(selected.length, 'judgment')}` : 'Add judgments'}
             </Button>
           </DialogFooter>
         </DialogContent>

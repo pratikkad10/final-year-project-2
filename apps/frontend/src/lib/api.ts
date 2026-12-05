@@ -75,7 +75,7 @@ interface ApiOptions extends Omit<RequestInit, 'body'> {
   auth?: boolean;
 }
 
-export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
+export async function fetchWithAuth(path: string, options: ApiOptions = {}): Promise<Response> {
   const { json, auth = true, headers, ...rest } = options;
 
   const build = (): Promise<Response> => {
@@ -95,9 +95,20 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
     const token = await refreshSession();
     if (token) response = await build();
   }
+  return response;
+}
+
+export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
+  const response = await fetchWithAuth(path, options);
   if (!response.ok) throw await toApiError(response);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+export async function apiBlob(path: string, options: ApiOptions = {}): Promise<Blob> {
+  const response = await fetchWithAuth(path, options);
+  if (!response.ok) throw await toApiError(response);
+  return response.blob();
 }
 
 export interface StreamHandlers {
@@ -117,23 +128,11 @@ export async function streamApi(
   handlers: StreamHandlers,
   signal?: AbortSignal,
 ): Promise<void> {
-  const build = async () => {
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
-    if (accessToken) headers.authorization = `Bearer ${accessToken}`;
-    return fetch(`${API_BASE}${path}`, {
-      method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify(body),
-      signal,
-    });
-  };
-
-  let response = await build();
-  if (response.status === 401) {
-    const token = await refreshSession();
-    if (token) response = await build();
-  }
+  const response = await fetchWithAuth(path, {
+    method: 'POST',
+    json: body,
+    signal,
+  });
 
   if (!response.ok) {
     const error = await toApiError(response);

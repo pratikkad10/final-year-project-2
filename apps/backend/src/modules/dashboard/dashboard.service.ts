@@ -109,7 +109,9 @@ export async function getDashboard(userId: string) {
       bytesUsed: storage._sum.fileSize ?? 0,
       documents: storage._count._all,
     },
-    usage,
+    usage: {
+      calls: usage.calls,
+    },
     recentDocuments: recentDocuments.map((d) => ({
       id: d.id,
       title: d.title,
@@ -138,7 +140,9 @@ export async function getDashboard(userId: string) {
     processingActivity: activityDays,
     ai: {
       available: providers.available,
-      providers: providers.providers,
+      assistantReady: Boolean(providers.providers?.llm?.configured),
+      searchReady: Boolean(providers.providers?.embedding?.configured),
+      demoMode: Boolean(providers.providers?.llm?.devProvider),
     },
     queue,
     unreadNotifications,

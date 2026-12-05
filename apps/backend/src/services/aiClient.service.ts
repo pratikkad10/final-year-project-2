@@ -153,6 +153,17 @@ export const aiClient = {
     return aiRequest<AnswerResult>('/internal/rag/answer', { body: payload, timeoutMs: 180000 });
   },
 
+  async rewriteQuery(payload: {
+    question: string;
+    conversation: Array<{ role: 'user' | 'assistant'; content: string }>;
+  }): Promise<{ rewrittenQuery: string }> {
+    return aiRequest<{ rewrittenQuery: string }>('/internal/rag/rewrite-query', {
+      body: payload,
+      retries: 0,
+      timeoutMs: 15000,
+    });
+  },
+
   async summarize(documentTitle: string, chunks: EvidenceChunk[]): Promise<SummaryResult> {
     return aiRequest<SummaryResult>('/internal/rag/summary', {
       body: { document_title: documentTitle, chunks },

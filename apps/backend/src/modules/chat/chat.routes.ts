@@ -135,9 +135,6 @@ chatRouter.post(
         content: result.content,
         citations: result.citations,
         insufficientEvidence: result.insufficientEvidence,
-        provider: result.provider,
-        model: result.model,
-        usage: result.usage,
         retrieval: result.retrieval,
         rejectedCitationCount: result.rejectedCitationCount,
       });
@@ -188,9 +185,6 @@ chatRouter.post(
         content: result.content,
         citations: result.citations,
         insufficientEvidence: result.insufficientEvidence,
-        provider: result.provider,
-        model: result.model,
-        usage: result.usage,
         retrieval: result.retrieval,
         retry: true,
       });

@@ -34,7 +34,7 @@ function AuthShell({
           </div>
           <div>
             <p className="text-sm font-semibold">Legal Research Assistant</p>
-            <p className="text-[11px] text-zinc-400">Indian court judgments · Evidence-grounded AI</p>
+            <p className="text-[11px] text-zinc-400">Indian court judgments | Verified citations</p>
           </div>
         </div>
         <div className="max-w-md">
@@ -42,14 +42,14 @@ function AuthShell({
             Research Indian judgments with answers you can verify.
           </h2>
           <p className="mt-3 text-[13px] leading-relaxed text-zinc-400">
-            Upload judgments, search across them using hybrid semantic and keyword retrieval, and ask questions that
-            cite exact pages. Every citation is re-checked against the stored source before it reaches you.
+            Upload judgments, search across them in plain language or by keyword, and ask questions that cite exact
+            pages. Every citation is verified against the stored source before it reaches you.
           </p>
           <ul className="mt-6 space-y-3 text-[12.5px] text-zinc-300">
             {[
-              'Paragraph-aware retrieval with page-accurate citations',
+              'Relevant passages with page-accurate citations',
               'Structured summaries, comparisons, entities and timelines',
-              'Private document storage with signed, expiring access',
+              'Private, account-scoped judgment library',
               'Research projects, saved citations and exportable reports',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
@@ -189,10 +189,10 @@ export function LoginPage() {
       {import.meta.env.DEV ? (
         <div className="mt-5 rounded-md border border-dashed border-border bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground">
           <p className="mb-1 font-medium text-foreground">Development accounts (seeded)</p>
-          <p>demo@legalresearch.local · Demo@12345</p>
-          <p>researcher@legalresearch.local · Researcher@12345</p>
-          <p>admin@legalresearch.local · Admin@12345</p>
-          <p>superadmin@legalresearch.local · SuperAdmin@12345</p>
+          <p>demo@legalresearch.local / Demo@12345</p>
+          <p>researcher@legalresearch.local / Researcher@12345</p>
+          <p>admin@legalresearch.local / Admin@12345</p>
+          <p>superadmin@legalresearch.local / SuperAdmin@12345</p>
         </div>
       ) : null}
     </AuthShell>
@@ -458,7 +458,7 @@ export function OAuthCallbackPage() {
         </div>
       ) : (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Signing you in…
+          <Loader2 className="size-4 animate-spin" /> Signing you in
         </div>
       )}
     </AuthShell>
@@ -625,7 +625,7 @@ export function VerifyEmailPage() {
     <AuthShell title="Email verification" subtitle="Confirming your address.">
       {state === 'loading' ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Verifying…
+          <Loader2 className="size-4 animate-spin" /> Verifying
         </div>
       ) : state === 'success' ? (
         <div className="space-y-4">

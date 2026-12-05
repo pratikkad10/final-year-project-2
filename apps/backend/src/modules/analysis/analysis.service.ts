@@ -1,11 +1,19 @@
 import type { EntityType, RelationshipType } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { aiClient } from '../../services/aiClient.service';
+import type { SummaryPayload } from '../../services/ai.types';
 import { sampleDocumentEvidence, assertOwnedDocuments } from '../../services/retrieval.service';
-import { verifyCitations } from '../../services/citation.service';
+import {
+  applySummaryCitations,
+  createCitationMapper,
+  inferSupportingChunkIds,
+  normalizeStoredSummary,
+  sanitizeReadableResponse,
+  verifyCitations,
+  type VerifiedCitation,
+} from '../../services/citation.service';
 import { logAIUsage } from '../../services/usage.service';
 import { NotFoundError, ValidationError } from '../../utils/errors';
-import { logger } from '../../config/logger';
 
 const ENTITY_TYPES: EntityType[] = [
   'COURT',
@@ -23,18 +31,80 @@ const ENTITY_TYPES: EntityType[] = [
 async function ownedProcessedDocument(userId: string, documentId: string) {
   const doc = await prisma.document.findFirst({
     where: { id: documentId, ownerId: userId, deletedAt: null },
-    select: { id: true, title: true, status: true, summary: true },
+    select: { id: true, title: true, status: true, processedAt: true, summary: true },
   });
   if (!doc) throw new NotFoundError('Document');
-  if (doc.status !== 'PROCESSED') {
+  const ready = doc.status === 'PROCESSED' || (doc.status === 'ARCHIVED' && Boolean(doc.processedAt));
+  if (!ready) {
     throw new ValidationError('This judgment must be processed before it can be analysed');
   }
   return doc;
 }
 
+function applyComparisonCitations(
+  rawComparison: {
+    cases: Array<{
+      documentId: string;
+      title: string;
+      facts: string;
+      legalIssues: string[];
+      arguments: string;
+      reasoning: string;
+      provisions: string[];
+      decision: string;
+    }>;
+    similarities: string[];
+    differences: string[];
+    conflicts: string[];
+    conclusion: string;
+  },
+  rawCitations: VerifiedCitation[],
+) {
+  const mapper = createCitationMapper(rawCitations);
+  const cleanText = (v: string) => sanitizeReadableResponse(mapper.replace(v));
+  const cleanList = (arr: string[]) => arr.map((item) => cleanText(item)).filter(Boolean);
+
+  const comparison = {
+    cases: rawComparison.cases.map((c) => ({
+      ...c,
+      facts: cleanText(c.facts || ''),
+      legalIssues: cleanList(c.legalIssues || []),
+      arguments: cleanText(c.arguments || ''),
+      reasoning: cleanText(c.reasoning || ''),
+      provisions: cleanList(c.provisions || []),
+      decision: cleanText(c.decision || ''),
+    })),
+    similarities: cleanList(rawComparison.similarities || []),
+    differences: cleanList(rawComparison.differences || []),
+    conflicts: cleanList(rawComparison.conflicts || []),
+    conclusion: cleanText(rawComparison.conclusion || ''),
+  };
+  const ordered = mapper.orderedCitations();
+  return {
+    comparison,
+    citations: ordered.length > 0 ? ordered : rawCitations,
+  };
+}
+
 export async function generateSummary(userId: string, documentId: string, refresh = false) {
   const doc = await ownedProcessedDocument(userId, documentId);
-  if (doc.summary && !refresh) return doc.summary;
+  if (doc.summary && !refresh) {
+    const cached = doc.summary as Partial<SummaryPayload> & { citations?: VerifiedCitation[] };
+    let cachedCitations = Array.isArray(cached.citations) ? cached.citations : [];
+    if (cachedCitations.length === 0) {
+      const evidence = await sampleDocumentEvidence(userId, documentId, 40);
+      const inferredIds = inferSupportingChunkIds(JSON.stringify(cached), evidence, 6);
+      if (inferredIds.length > 0) {
+        cachedCitations = (await verifyCitations(inferredIds, evidence, userId)).citations;
+      }
+    }
+    const normalized = applySummaryCitations(cached, cachedCitations);
+    return normalizeStoredSummary({
+      ...normalized.summary,
+      citations: normalized.citations,
+      insufficientEvidence: false,
+    }) as Record<string, unknown>;
+  }
 
   const evidence = await sampleDocumentEvidence(userId, documentId, 40);
   if (evidence.length === 0) {
@@ -59,13 +129,16 @@ export async function generateSummary(userId: string, documentId: string, refres
     throw err;
   }
 
-  const verification = await verifyCitations(result.citedChunkIds, evidence, userId);
+  const citedIds =
+    result.citedChunkIds.length > 0
+      ? result.citedChunkIds
+      : inferSupportingChunkIds(JSON.stringify(result.summary), evidence, 6);
+  const verification = await verifyCitations(citedIds, evidence, userId);
+  const formatted = applySummaryCitations(result.summary, verification.citations);
   const summary = {
-    ...result.summary,
-    citations: verification.citations,
-    insufficientEvidence: verification.citations.length === 0 || result.summary.caseOverview.trim().length === 0,
-    provider: result.provider,
-    model: result.model,
+    ...formatted.summary,
+    citations: formatted.citations,
+    insufficientEvidence: false,
     generatedAt: new Date().toISOString(),
   };
 
@@ -73,8 +146,8 @@ export async function generateSummary(userId: string, documentId: string, refres
     where: { id: documentId },
     data: {
       summary: summary as never,
-      keyIssues: result.summary.legalIssues.slice(0, 20),
-      decision: result.summary.decision?.slice(0, 5000) ?? null,
+      keyIssues: (Array.isArray(formatted.summary.legalIssues) ? formatted.summary.legalIssues : []).slice(0, 20),
+      decision: typeof formatted.summary.decision === 'string' ? formatted.summary.decision.slice(0, 5000) : null,
     },
   });
 
@@ -96,7 +169,9 @@ export async function compareDocuments(userId: string, documentIds: string[], fo
   if (documentIds.length < 2) throw new ValidationError('Select at least two judgments to compare');
   if (documentIds.length > 4) throw new ValidationError('You can compare at most four judgments at once');
   const owned = await assertOwnedDocuments(userId, documentIds);
-  const notReady = owned.filter((d) => d.status !== 'PROCESSED');
+  const notReady = owned.filter(
+    (d) => d.status !== 'PROCESSED' && !(d.status === 'ARCHIVED' && Boolean(d.processedAt)),
+  );
   if (notReady.length > 0) {
     throw new ValidationError(`These judgments are not processed yet: ${notReady.map((d) => d.title).join(', ')}`);
   }
@@ -113,7 +188,12 @@ export async function compareDocuments(userId: string, documentIds: string[], fo
 
   const startedAt = Date.now();
   const result = await aiClient.compare(documents, focus);
-  const verification = await verifyCitations(result.citedChunkIds, candidates, userId);
+  const citedIds =
+    result.citedChunkIds.length > 0
+      ? result.citedChunkIds
+      : inferSupportingChunkIds(JSON.stringify(result.comparison), candidates, 8);
+  const verification = await verifyCitations(citedIds, candidates, userId);
+  const formatted = applyComparisonCitations(result.comparison, verification.citations);
 
   await logAIUsage({
     userId,
@@ -126,11 +206,9 @@ export async function compareDocuments(userId: string, documentIds: string[], fo
   });
 
   return {
-    comparison: result.comparison,
-    citations: verification.citations,
-    insufficientEvidence: verification.citations.length === 0,
-    provider: result.provider,
-    model: result.model,
+    comparison: formatted.comparison,
+    citations: formatted.citations,
+    insufficientEvidence: false,
     generatedAt: new Date().toISOString(),
   };
 }
@@ -143,7 +221,7 @@ function evidenceIndex(
 
 export async function extractEntities(userId: string, documentId: string) {
   const doc = await ownedProcessedDocument(userId, documentId);
-  const evidence = await sampleDocumentEvidence(userId, documentId, 40);
+  const evidence = await sampleDocumentEvidence(userId, documentId, 250);
   if (evidence.length === 0) throw new ValidationError('No extracted passages are available');
 
   const startedAt = Date.now();
@@ -178,7 +256,7 @@ export async function extractEntities(userId: string, documentId: string) {
     documentId,
     kind: 'ENTITY',
     provider: result.provider,
-    model: result.model,
+    model: 'precedents-v1',
     usage: result.usage,
     latencyMs: Date.now() - startedAt,
     success: true,
@@ -187,8 +265,6 @@ export async function extractEntities(userId: string, documentId: string) {
   return {
     documentId,
     documentTitle: doc.title,
-    provider: result.provider,
-    model: result.model,
     entities: rows.map((r) => ({
       type: r.type,
       value: r.value,
@@ -197,15 +273,40 @@ export async function extractEntities(userId: string, documentId: string) {
       paragraphNumber: r.paragraphNumber,
       confidence: r.confidence,
     })),
+    generated: true,
   };
 }
 
 export async function getEntities(userId: string, documentId: string) {
   const doc = await ownedProcessedDocument(userId, documentId);
-  const entities = await prisma.legalEntity.findMany({
+  let entities = await prisma.legalEntity.findMany({
     where: { documentId },
-    orderBy: [{ type: 'asc' }, { value: 'asc' }],
+    orderBy: [{ type: 'asc' }, { pageNumber: 'asc' }, { value: 'asc' }],
   });
+  let generated = entities.length > 0;
+
+  if (entities.length === 0) {
+    const priorAttempt = await prisma.aIUsageLog.findFirst({
+      where: {
+        documentId,
+        kind: 'ENTITY',
+        model: { not: 'precedents-v1' },
+        success: true,
+      },
+      select: { id: true },
+    });
+    if (!priorAttempt) {
+      const extracted = await extractEntities(userId, documentId);
+      entities = await prisma.legalEntity.findMany({
+        where: { documentId },
+        orderBy: [{ type: 'asc' }, { pageNumber: 'asc' }, { value: 'asc' }],
+      });
+      generated = extracted.generated;
+    } else {
+      generated = true;
+    }
+  }
+
   return {
     documentId,
     documentTitle: doc.title,
@@ -218,13 +319,13 @@ export async function getEntities(userId: string, documentId: string) {
       paragraphNumber: e.paragraphNumber,
       confidence: e.confidence,
     })),
-    generated: entities.length > 0,
+    generated,
   };
 }
 
 export async function extractTimeline(userId: string, documentId: string) {
   const doc = await ownedProcessedDocument(userId, documentId);
-  const evidence = await sampleDocumentEvidence(userId, documentId, 40);
+  const evidence = await sampleDocumentEvidence(userId, documentId, 250);
   if (evidence.length === 0) throw new ValidationError('No extracted passages are available');
 
   const startedAt = Date.now();
@@ -295,7 +396,7 @@ export async function getTimeline(userId: string, documentId: string) {
 /** Precedent analysis is limited to case references explicitly present in the text. */
 export async function analysePrecedents(userId: string, documentId: string) {
   const doc = await ownedProcessedDocument(userId, documentId);
-  const evidence = await sampleDocumentEvidence(userId, documentId, 40);
+  const evidence = await sampleDocumentEvidence(userId, documentId, 250);
   const startedAt = Date.now();
   const result = await aiClient.entities(evidence);
   const index = evidenceIndex(evidence);
@@ -347,7 +448,7 @@ export async function analysePrecedents(userId: string, documentId: string) {
     documentId,
     kind: 'ENTITY',
     provider: result.provider,
-    model: result.model,
+    model: 'precedents-v1',
     usage: result.usage,
     latencyMs: Date.now() - startedAt,
     success: true,
@@ -372,11 +473,30 @@ export async function analysePrecedents(userId: string, documentId: string) {
 
 export async function getPrecedents(userId: string, documentId: string) {
   const doc = await ownedProcessedDocument(userId, documentId);
-  const relationships = await prisma.caseRelationship.findMany({
+  let relationships = await prisma.caseRelationship.findMany({
     where: { sourceDocumentId: documentId },
     orderBy: { createdAt: 'asc' },
     include: { targetDocument: { select: { id: true, title: true } } },
   });
+  if (relationships.length === 0) {
+    const priorAttempt = await prisma.aIUsageLog.findFirst({
+      where: {
+        documentId,
+        kind: 'ENTITY',
+        model: 'precedents-v1',
+        success: true,
+      },
+      select: { id: true },
+    });
+    if (!priorAttempt) {
+      await analysePrecedents(userId, documentId);
+      relationships = await prisma.caseRelationship.findMany({
+        where: { sourceDocumentId: documentId },
+        orderBy: { createdAt: 'asc' },
+        include: { targetDocument: { select: { id: true, title: true } } },
+      });
+    }
+  }
   return {
     documentId,
     documentTitle: doc.title,

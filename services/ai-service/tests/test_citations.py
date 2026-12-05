@@ -1,4 +1,9 @@
-from app.citations.verify import cited_chunk_ids, strip_unknown_markers
+from app.citations.verify import (
+    attribute_supporting_chunks,
+    cited_chunk_ids,
+    strip_preview_markers,
+    strip_unknown_markers,
+)
 from app.rag.extractive import extractive_answer
 
 VALID = "11111111-1111-4111-8111-111111111111"
@@ -51,3 +56,32 @@ def test_extractive_answers_only_cite_provided_chunks():
 def test_extractive_answer_marks_itself_as_non_generative():
     result = extractive_answer("question", chunks())
     assert "No generative language model is configured" in result["answer"]
+
+
+def test_cited_ids_captures_double_bracket_and_bare_valid_uuids():
+    text = f"Held partly decreed [[{VALID}]]. Also see {FOREIGN}."
+    assert cited_chunk_ids(text, {VALID}) == [VALID]
+
+
+def test_strip_preview_markers_removes_raw_markers_and_uuids():
+    cleaned = strip_preview_markers(f"Held [[chunk:{VALID}]] and [[{FOREIGN}]].")
+    assert VALID not in cleaned
+    assert FOREIGN not in cleaned
+    assert cleaned == "Held and."
+
+
+def test_attribute_supporting_chunks_matches_pages_and_overlapping_facts():
+    sample_chunks = [
+        {
+            "id": FOREIGN,
+            "pageNumber": 4,
+            "text": "Preliminary procedural history regarding service of summons.",
+        },
+        {
+            "id": VALID,
+            "pageNumber": 22,
+            "text": "The suit is partly decreed declaring Rajendra Madhukar Patil owns a half share in Gat No. 214.",
+        },
+    ]
+    answer = "## Direct answer\nOn page 22, the suit was partly decreed in favour of Rajendra Madhukar Patil for Gat No. 214."
+    assert attribute_supporting_chunks(answer, sample_chunks) == [VALID]

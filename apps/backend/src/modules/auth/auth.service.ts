@@ -11,7 +11,6 @@ import {
   createSession,
   revokeAllSessions,
   revokeRefreshToken,
-  revokeSessionFamily,
   rotateRefreshToken,
   type IssuedSession,
 } from '../../services/token.service';
@@ -399,8 +398,4 @@ export async function updateProfile(userId: string, data: { fullName?: string; a
   });
   await recordAudit({ action: 'user.profile_updated', resourceType: 'User', resourceId: userId, actorId: userId });
   return publicUser(user);
-}
-
-export async function sessions(userId: string) {
-  return revokeSessionFamily;
 }

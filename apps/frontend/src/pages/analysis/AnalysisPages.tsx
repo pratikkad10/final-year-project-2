@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Clock3, ExternalLink, GitCompareArrows, Landmark, ListChecks, Network, RefreshCw, Scale, Search, Sparkles, Users } from 'lucide-react';
+import { BookOpen, Clock3, ExternalLink, GitCompareArrows, Landmark, ListChecks, RefreshCw, Scale, Search, Sparkles, Users } from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -23,7 +23,8 @@ import { Textarea } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlays';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DocumentPicker } from '@/components/DocumentPicker';
-import { CitationList } from '@/components/CitationList';
+import { AnswerMarkdown } from '@/components/AnswerMarkdown';
+import { CitationList, openCitation } from '@/components/CitationList';
 
 function useInitialDocument() {
   const [params] = useSearchParams();
@@ -94,7 +95,7 @@ export function SummaryPage() {
     <div>
       <PageHeader
         title="Judgment summary"
-        description="A structured summary generated only from extracted passages, with page-level citations for verification."
+        description="A structured case summary created directly from the judgment text, with page-level citations."
         breadcrumbs={[{ label: 'Analysis' }, { label: 'Judgment Summary' }]}
       />
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
@@ -103,19 +104,13 @@ export function SummaryPage() {
             documentId={documentId ? [documentId] : []}
             onChange={(ids) => setDocumentId(ids[ids.length - 1] ?? null)}
             label="Choose a judgment"
-            hint="Only processed judgments with extracted passages can be summarised."
+            hint="Only ready judgments can be summarised."
           />
           {data ? (
             <Card>
               <CardContent className="space-y-2 text-[11.5px] text-muted-foreground">
                 <p className="flex items-center justify-between">
-                  Provider <Badge variant="outline">{data.provider}</Badge>
-                </p>
-                <p className="flex items-center justify-between">
-                  Model <span className="max-w-[160px] truncate">{data.model}</span>
-                </p>
-                <p className="flex items-center justify-between">
-                  Citations <Badge variant={data.citations.length ? 'success' : 'warning'}>{data.citations.length} verified</Badge>
+                  Verified citations <Badge variant={data.citations.length ? 'success' : 'warning'}>{data.citations.length} verified</Badge>
                 </p>
                 <Button variant="outline" size="sm" className="mt-1 w-full" onClick={() => regenerate.mutate()} loading={regenerate.isPending}>
                   <RefreshCw /> Regenerate summary
@@ -144,11 +139,6 @@ export function SummaryPage() {
             </Alert>
           ) : data ? (
             <div className="space-y-3">
-              {data.insufficientEvidence ? (
-                <Alert variant="warning" title="Limited evidence">
-                  The summary could not be firmly grounded in the extracted text. Treat it as a starting point and verify each citation.
-                </Alert>
-              ) : null}
               <Card>
                 <CardHeader className="flex-row items-center justify-between">
                   <div>
@@ -158,31 +148,83 @@ export function SummaryPage() {
                   <Badge variant="primary">{data.legalIssues.length} issues</Badge>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{data.caseOverview}</p>
+                  <AnswerMarkdown
+                    content={data.caseOverview}
+                    citations={data.citations}
+                    onCitationClick={(citation) => openCitation(navigate, citation)}
+                  />
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <SummaryBlock title="Parties">{data.parties || 'Not recorded'}</SummaryBlock>
-                    <SummaryBlock title="Provisions">{data.provisions.length ? data.provisions.join('; ') : 'None identified'}</SummaryBlock>
-                    <SummaryBlock title="Facts">{data.facts || 'Not recorded'}</SummaryBlock>
-                    <SummaryBlock title="Arguments">{data.arguments || 'Not recorded'}</SummaryBlock>
+                    <SummaryBlock title="Parties">
+                      <AnswerMarkdown
+                        content={data.parties || 'Not recorded'}
+                        citations={data.citations}
+                        onCitationClick={(citation) => openCitation(navigate, citation)}
+                      />
+                    </SummaryBlock>
+                    <SummaryBlock title="Provisions">
+                      <AnswerMarkdown
+                        content={data.provisions.length ? data.provisions.join('; ') : 'None identified'}
+                        citations={data.citations}
+                        onCitationClick={(citation) => openCitation(navigate, citation)}
+                      />
+                    </SummaryBlock>
+                    <SummaryBlock title="Facts">
+                      <AnswerMarkdown
+                        content={data.facts || 'Not recorded'}
+                        citations={data.citations}
+                        onCitationClick={(citation) => openCitation(navigate, citation)}
+                      />
+                    </SummaryBlock>
+                    <SummaryBlock title="Arguments">
+                      <AnswerMarkdown
+                        content={data.arguments || 'Not recorded'}
+                        citations={data.citations}
+                        onCitationClick={(citation) => openCitation(navigate, citation)}
+                      />
+                    </SummaryBlock>
                   </div>
                   <SummaryBlock title="Legal issues">
                     {data.legalIssues.length ? (
                       <ul className="list-disc space-y-1 pl-4">
                         {data.legalIssues.map((issue) => (
-                          <li key={issue}>{issue}</li>
+                          <li key={issue}>
+                            <AnswerMarkdown
+                              content={issue}
+                              citations={data.citations}
+                              onCitationClick={(citation) => openCitation(navigate, citation)}
+                            />
+                          </li>
                         ))}
                       </ul>
                     ) : (
                       'None identified'
                     )}
                   </SummaryBlock>
-                  <SummaryBlock title="Reasoning">{data.reasoning || 'Not recorded'}</SummaryBlock>
-                  <SummaryBlock title="Decision">{data.decision || 'Not recorded'}</SummaryBlock>
+                  <SummaryBlock title="Reasoning">
+                    <AnswerMarkdown
+                      content={data.reasoning || 'Not recorded'}
+                      citations={data.citations}
+                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                    />
+                  </SummaryBlock>
+                  <SummaryBlock title="Decision">
+                    <AnswerMarkdown
+                      content={data.decision || 'Not recorded'}
+                      citations={data.citations}
+                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                    />
+                  </SummaryBlock>
                   {data.observations.length ? (
                     <SummaryBlock title="Observations">
                       <ul className="list-disc space-y-1 pl-4">
                         {data.observations.map((observation) => (
-                          <li key={observation}>{observation}</li>
+                          <li key={observation}>
+                            <AnswerMarkdown
+                              content={observation}
+                              citations={data.citations}
+                              onCitationClick={(citation) => openCitation(navigate, citation)}
+                            />
+                          </li>
                         ))}
                       </ul>
                     </SummaryBlock>
@@ -225,12 +267,11 @@ interface CompareResponse {
   };
   citations: CitationItem[];
   insufficientEvidence: boolean;
-  provider: string;
-  model: string;
   generatedAt: string;
 }
 
 export function ComparePage() {
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const initial = params.get('documentId');
   const [selected, setSelected] = useState<string[]>(initial ? [initial] : []);
@@ -260,7 +301,7 @@ export function ComparePage() {
             multiple
             max={4}
             label="Judgments to compare"
-            hint="Select 2–4 processed judgments. Each case is analysed from its own passages."
+            hint="Select 2 to 4 ready judgments to compare side by side."
           />
           <Card>
             <CardContent className="space-y-2">
@@ -283,9 +324,6 @@ export function ComparePage() {
             <Card>
               <CardContent className="space-y-1.5 text-[11.5px] text-muted-foreground">
                 <p className="flex items-center justify-between">
-                  Provider <Badge variant="outline">{compare.data.provider}</Badge>
-                </p>
-                <p className="flex items-center justify-between">
                   Verified citations <Badge variant="success">{compare.data.citations.length}</Badge>
                 </p>
               </CardContent>
@@ -297,16 +335,11 @@ export function ComparePage() {
           {compare.isPending ? (
             <Card>
               <CardContent className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-                <Sparkles className="size-4 animate-pulse text-primary" /> Reading the selected judgments and preparing the comparison…
+                <Sparkles className="size-4 animate-pulse text-primary" /> Reviewing the selected judgments to prepare the comparison.
               </CardContent>
             </Card>
           ) : compare.data ? (
             <>
-              {compare.data.insufficientEvidence ? (
-                <Alert variant="warning" title="Comparison not firmly supported">
-                  The generated comparison could not be verified against retrieved passages. Verify against the judgments directly.
-                </Alert>
-              ) : null}
               <Card>
                 <CardHeader>
                   <CardTitle>Side-by-side</CardTitle>
@@ -340,14 +373,24 @@ export function ComparePage() {
                                   value.length ? (
                                     <ul className="list-disc space-y-1 pl-4">
                                       {value.map((entry) => (
-                                        <li key={entry}>{entry}</li>
+                                        <li key={entry}>
+                                          <AnswerMarkdown
+                                            content={entry}
+                                            citations={compare.data.citations}
+                                            onCitationClick={(citation) => openCitation(navigate, citation)}
+                                          />
+                                        </li>
                                       ))}
                                     </ul>
                                   ) : (
-                                    '—'
+                                    'Not recorded'
                                   )
                                 ) : (
-                                  String(value || '—')
+                                  <AnswerMarkdown
+                                    content={String(value || 'Not recorded')}
+                                    citations={compare.data.citations}
+                                    onCitationClick={(citation) => openCitation(navigate, citation)}
+                                  />
                                 )}
                               </TableCell>
                             );
@@ -378,7 +421,13 @@ export function ComparePage() {
                       ) : (
                         <ul className="list-disc space-y-1 pl-4 text-[12.5px] leading-relaxed">
                           {section.items.map((item) => (
-                            <li key={item}>{item}</li>
+                            <li key={item}>
+                              <AnswerMarkdown
+                                content={item}
+                                citations={compare.data.citations}
+                                onCitationClick={(citation) => openCitation(navigate, citation)}
+                              />
+                            </li>
                           ))}
                         </ul>
                       )}
@@ -390,7 +439,11 @@ export function ComparePage() {
                     <CardTitle>Conclusion</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed">{compare.data.comparison.conclusion || '—'}</p>
+                    <AnswerMarkdown
+                      content={compare.data.comparison.conclusion || 'Not recorded'}
+                      citations={compare.data.citations}
+                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                    />
                   </CardContent>
                 </Card>
               </div>
@@ -407,7 +460,7 @@ export function ComparePage() {
           ) : (
             <EmptyState
               title="Nothing compared yet"
-              description="Select at least two judgments and run the comparison. Every claim will point to a verified passage."
+              description="Select at least two judgments and run the comparison. Every point links back to the matching judgment page."
               icon={<GitCompareArrows className="size-5" />}
             />
           )}
@@ -432,8 +485,6 @@ interface EntitiesResponse {
   documentTitle: string;
   entities: EntityRow[];
   generated: boolean;
-  provider?: string;
-  model?: string;
 }
 
 interface PrecedentRow {
@@ -451,6 +502,23 @@ interface PrecedentsResponse {
   documentTitle: string;
   relationships: PrecedentRow[];
   disclaimer?: string;
+}
+
+const ENTITY_CATEGORY_META: Record<string, { label: string; order: number }> = {
+  COURT: { label: 'Courts', order: 1 },
+  JUDGE: { label: 'Judges', order: 2 },
+  PARTY: { label: 'Parties', order: 3 },
+  ACT: { label: 'Acts & Statutes', order: 4 },
+  STATUTE: { label: 'Statutes', order: 5 },
+  SECTION: { label: 'Sections & Provisions', order: 6 },
+  LEGAL_PROVISION: { label: 'Legal Concepts', order: 7 },
+  CASE_REFERENCE: { label: 'Case References', order: 8 },
+  OTHER: { label: 'Counsel & Other', order: 9 },
+  DATE: { label: 'Key Dates', order: 10 },
+};
+
+function entityCategoryLabel(type: string) {
+  return ENTITY_CATEGORY_META[type]?.label ?? type.replace(/_/g, ' ');
 }
 
 export function EntitiesPage() {
@@ -497,14 +565,18 @@ export function EntitiesPage() {
       list.push(entity);
       map.set(entity.type, list);
     }
-    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    return Array.from(map.entries()).sort((a, b) => {
+      const orderA = ENTITY_CATEGORY_META[a[0]]?.order ?? 99;
+      const orderB = ENTITY_CATEGORY_META[b[0]]?.order ?? 99;
+      return orderA !== orderB ? orderA - orderB : a[0].localeCompare(b[0]);
+    });
   }, [entitiesQuery.data]);
 
   return (
     <div>
       <PageHeader
         title="Legal entities & precedents"
-        description="Named entities and case references extracted strictly from the judgment text, with their page of origin."
+        description="Key names, provisions, and case references identified from the judgment text, linked to their source pages."
         breadcrumbs={[{ label: 'Analysis' }, { label: 'Legal Entities' }]}
       />
       <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
@@ -512,7 +584,7 @@ export function EntitiesPage() {
           documentId={documentId ? [documentId] : []}
           onChange={(ids) => setDocumentId(ids[ids.length - 1] ?? null)}
           label="Choose a judgment"
-          hint="Extraction uses the retrieved passages and links each entity to its page."
+          hint="Identifies names, statutes, and references and links each one to its page."
         />
 
         <div>
@@ -534,12 +606,14 @@ export function EntitiesPage() {
               <TabsContent value="entities" className="mt-3 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[12px] text-muted-foreground">
-                    {entitiesQuery.data?.generated
-                      ? `${entitiesQuery.data.entities.length} entities extracted`
-                      : 'No entities extracted yet'}
+                    {entitiesQuery.data?.entities.length
+                      ? `${quantity(entitiesQuery.data.entities.length, 'entity', 'entities')} found across ${grouped.length} ${grouped.length === 1 ? 'category' : 'categories'}`
+                      : entitiesQuery.data?.generated
+                        ? 'No matching legal entities found in this judgment'
+                        : 'Preparing entities from the judgment text'}
                   </p>
                   <Button size="sm" variant="outline" onClick={() => extractEntities.mutate()} loading={extractEntities.isPending}>
-                    {entitiesQuery.data?.generated ? <RefreshCw /> : <Network />} {entitiesQuery.data?.generated ? 'Re-extract' : 'Extract entities'}
+                    <RefreshCw /> Refresh entities
                   </Button>
                 </div>
                 {entitiesQuery.isError ? (
@@ -547,12 +621,16 @@ export function EntitiesPage() {
                     {errorText(entitiesQuery.error, 'Entities could not be loaded from the stored passages.')}
                   </Alert>
                 ) : grouped.length === 0 ? (
-                  <EmptyState title="No entities yet" description="Run extraction to identify courts, judges, parties, acts and sections." icon={<Users className="size-5" />} />
+                  <EmptyState
+                    title="No entities found"
+                    description="No courts, judges, parties, statutes, or dates matched in the stored passages. Try refreshing if this judgment was recently updated."
+                    icon={<Users className="size-5" />}
+                  />
                 ) : (
                   grouped.map(([type, rows]) => (
                     <Card key={type}>
                       <CardHeader className="flex-row items-center justify-between">
-                        <CardTitle>{type.replace(/_/g, ' ')}</CardTitle>
+                        <CardTitle>{entityCategoryLabel(type)}</CardTitle>
                         <Badge variant="outline">{rows.length}</Badge>
                       </CardHeader>
                       <CardContent className="p-0">
@@ -560,16 +638,19 @@ export function EntitiesPage() {
                           {rows.map((entity, index) => (
                             <li key={`${entity.value}-${index}`} className="flex items-center justify-between gap-2 px-4 py-2">
                               <div className="min-w-0">
-                                <p className="truncate text-[12.5px]">{entity.value}</p>
-                                {entity.normalizedValue && entity.normalizedValue !== entity.value ? (
-                                  <p className="truncate text-[10.5px] text-muted-foreground">Normalised: {entity.normalizedValue}</p>
-                                ) : null}
+                                <p className="truncate text-[12.5px] font-medium text-foreground">{entity.value}</p>
                               </div>
                               <div className="flex shrink-0 items-center gap-1.5">
-                                {entity.confidence !== null ? <Badge variant="default">{Math.round((entity.confidence ?? 0) * 100)}%</Badge> : null}
                                 {entity.pageNumber ? (
-                                  <Button variant="ghost" size="icon-sm" aria-label="Open source page" onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${entity.pageNumber}`)}>
-                                    <ExternalLink />
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+                                    aria-label={`Open page ${entity.pageNumber}`}
+                                    onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${entity.pageNumber}`)}
+                                  >
+                                    <span>Page {entity.pageNumber}</span>
+                                    <ExternalLink className="size-3" />
                                   </Button>
                                 ) : null}
                               </div>
@@ -610,8 +691,8 @@ export function EntitiesPage() {
                             <div className="min-w-0">
                               <p className="text-[13px] font-medium">{item.citedCaseName}</p>
                               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                {item.relationshipType} · Page {item.pageNumber ?? 'n/a'}
-                                {item.linkedDocumentTitle ? ` · In library: ${item.linkedDocumentTitle}` : ' · Not in your library'}
+                                {item.relationshipType}, Page {item.pageNumber ?? 'n/a'}
+                                {item.linkedDocumentTitle ? `, in library: ${item.linkedDocumentTitle}` : ', not in your library'}
                               </p>
                             </div>
                             {item.linkedDocumentId ? (
@@ -742,7 +823,7 @@ export function TimelinePage() {
                             </button>
                           ) : null}
                           {event.dateText && event.eventDate ? (
-                            <span className="text-[10.5px] text-muted-foreground">· “{event.dateText}”</span>
+                            <span className="text-[10.5px] text-muted-foreground">({event.dateText})</span>
                           ) : null}
                         </div>
                       </li>

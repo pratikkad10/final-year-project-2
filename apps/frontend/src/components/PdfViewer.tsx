@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { ChevronLeft, ChevronRight, Download, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
+import { downloadBlob } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
+pdfjsLib.GlobalWorkerOptions.workerSrc = `${workerSrc}${workerSrc.includes('?') ? '&' : '?'}v=2`;
 
 interface HighlightRect {
   left: number;
@@ -15,9 +16,11 @@ interface HighlightRect {
 }
 
 interface Props {
-  url: string;
+  url?: string;
+  blob?: Blob;
   page: number;
   onPageChange: (page: number) => void;
+  onDownload?: () => void;
   highlight?: string;
   fileName?: string;
 }
@@ -27,9 +30,14 @@ interface Props {
  * the cited excerpt on the page; the exact passage text is always shown in the
  * evidence panel by the caller, so the citation remains readable either way.
  */
-export function PdfViewer({ url, page, onPageChange, highlight, fileName }: Props) {
+export function PdfViewer({ url, blob, page, onPageChange, onDownload, highlight, fileName }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef(page);
+  const onPageChangeRef = useRef(onPageChange);
+  pageRef.current = page;
+  onPageChangeRef.current = onPageChange;
+
   const [doc, setDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [scale, setScale] = useState(1.15);
@@ -39,31 +47,44 @@ export function PdfViewer({ url, page, onPageChange, highlight, fileName }: Prop
 
   useEffect(() => {
     let cancelled = false;
+    let task: pdfjsLib.PDFDocumentLoadingTask | null = null;
+    let loadedDoc: pdfjsLib.PDFDocumentProxy | null = null;
     setLoading(true);
     setError(null);
-    const task = pdfjsLib.getDocument({ url, withCredentials: false });
-    task.promise
-      .then((loaded) => {
+    setDoc(null);
+
+    (async () => {
+      try {
+        const source = blob
+          ? { data: new Uint8Array(await blob.arrayBuffer()) }
+          : url
+            ? { url, withCredentials: false }
+            : null;
+        if (!source || cancelled) return;
+        task = pdfjsLib.getDocument(source);
+        const loaded = await task.promise;
         if (cancelled) {
           void loaded.destroy();
           return;
         }
+        loadedDoc = loaded;
         setDoc(loaded);
         setNumPages(loaded.numPages);
-        if (page > loaded.numPages) onPageChange(1);
-      })
-      .catch(() => {
+        if (pageRef.current > loaded.numPages) onPageChangeRef.current(1);
+      } catch {
         // pdf.js messages describe internals; show copy that helps instead.
         if (!cancelled) setError('This document could not be displayed. Try downloading it instead.');
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoading(false);
-      });
+      }
+    })();
+
     return () => {
       cancelled = true;
-      void task.destroy();
+      if (loadedDoc) void loadedDoc.destroy();
+      else if (task) void task.destroy();
     };
-  }, [url, page, onPageChange]);
+  }, [blob, url]);
 
   useEffect(() => {
     if (!doc) return;
@@ -152,7 +173,7 @@ export function PdfViewer({ url, page, onPageChange, highlight, fileName }: Prop
             className="mx-1.5 w-12 rounded border border-border bg-card px-1 py-0.5 text-center text-[12px] text-foreground"
             aria-label="PDF page number"
           />
-          of {numPages || '—'}
+          of {numPages || '-'}
         </span>
         <Button variant="outline" size="icon-sm" onClick={() => go(page + 1)} disabled={page >= numPages} aria-label="Next PDF page">
           <ChevronRight />
@@ -169,18 +190,31 @@ export function PdfViewer({ url, page, onPageChange, highlight, fileName }: Prop
           {highlight ? (
             <span className="hidden text-[11px] text-muted-foreground sm:block">Cited excerpt highlighted</span>
           ) : null}
-          <Button variant="outline" size="sm" asChild>
-            <a href={url} download={fileName ?? 'judgment.pdf'} target="_blank" rel="noreferrer">
+          {onDownload || blob ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (onDownload) onDownload();
+                else if (blob) downloadBlob(blob, fileName ?? 'judgment.pdf');
+              }}
+            >
               <Download /> PDF
-            </a>
-          </Button>
+            </Button>
+          ) : url ? (
+            <Button variant="outline" size="sm" asChild>
+              <a href={url} download={fileName ?? 'judgment.pdf'} target="_blank" rel="noreferrer">
+                <Download /> PDF
+              </a>
+            </Button>
+          ) : null}
         </div>
       </div>
 
       <div ref={wrapRef} className="relative max-h-[70vh] overflow-auto bg-zinc-100 p-3 dark:bg-zinc-950">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> Loading judgment…
+            <Loader2 className="size-4 animate-spin" /> Loading judgment
           </div>
         ) : null}
         {error ? (

@@ -107,7 +107,7 @@ export function TwoFactorCard() {
       await navigator.clipboard.writeText(recoveryCodes.join('\n'));
       notify.success('Recovery codes copied');
     } catch {
-      notify.error('Could not copy automatically — select the codes and copy them manually');
+      notify.error('Could not copy automatically. Select the codes and copy them manually.');
     }
   };
 
@@ -162,7 +162,7 @@ export function TwoFactorCard() {
                 <p className="break-all rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-[11.5px] text-foreground">
                   {setupData.formattedSecret}
                 </p>
-                <p className="break-all">{setupData.issuer} · {user?.email}</p>
+                <p className="break-all">{setupData.issuer} ({user?.email})</p>
               </div>
             </div>
             <Field label="Enter the 6-digit code to confirm" htmlFor="enable-code">
@@ -198,7 +198,7 @@ export function TwoFactorCard() {
               </Badge>
               <span className="text-muted-foreground">
                 {status.recoveryCodesRemaining} recovery code{status.recoveryCodesRemaining === 1 ? '' : 's'} remaining
-                {status.confirmedAt ? ` · since ${formatDateTime(status.confirmedAt)}` : ''}
+                {status.confirmedAt ? `, active since ${formatDateTime(status.confirmedAt)}` : ''}
               </span>
             </div>
             <div className="flex flex-wrap gap-2">

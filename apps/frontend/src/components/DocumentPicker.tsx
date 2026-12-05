@@ -52,7 +52,7 @@ export function DocumentPicker({
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter your judgments…"
+          placeholder="Filter your judgments"
           className="pl-8"
           aria-label="Filter judgments"
         />
@@ -120,7 +120,7 @@ export function DocumentPicker({
       </div>
       <p className="mt-1.5 text-[11px] text-muted-foreground">
         {selected.length} of {max} selected
-        {items.length >= 50 ? ' · showing the 50 most recent matches' : ''}
+        {items.length >= 50 ? ' (showing the 50 most recent matches)' : ''}
       </p>
     </div>
   );

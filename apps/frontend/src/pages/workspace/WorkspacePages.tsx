@@ -235,7 +235,7 @@ export function ProjectsPage() {
           <DialogHeader title="New research project" description="A project groups the judgments, citations and notes for one research question." />
           <div className="space-y-3">
             <Field label="Project name">
-              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Anticipatory bail · economic offences" />
+              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Anticipatory bail and economic offences" />
             </Field>
             <Field label="Research question (optional)">
               <Textarea rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What is the prevailing standard for grant of anticipatory bail in financial fraud cases?" />
@@ -501,7 +501,7 @@ export function ProjectDetailPage() {
                         </Link>
                         <p className="text-[11px] text-muted-foreground">{doc.pageCount} pages</p>
                       </TableCell>
-                      <TableCell className="text-[11.5px] text-muted-foreground">{doc.court ?? '—'}</TableCell>
+                      <TableCell className="text-[11.5px] text-muted-foreground">{doc.court ?? '-'}</TableCell>
                       <TableCell className="whitespace-nowrap text-[11.5px] text-muted-foreground">{formatDate(doc.decisionDate)}</TableCell>
                       <TableCell>
                         <StatusBadge status={doc.status} />
@@ -543,8 +543,8 @@ export function ProjectDetailPage() {
                       >
                         <p className="truncate text-[12.5px] font-medium">{citation.documentTitle}</p>
                         <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          {citation.court ? `${citation.court} · ` : ''}Page {citation.pageNumber ?? 'n/a'}
-                          {citation.paragraphNumber ? ` · Paragraph ${citation.paragraphNumber}` : ''}
+                          {citation.court ? `${citation.court}, ` : ''}Page {citation.pageNumber ?? 'n/a'}
+                          {citation.paragraphNumber ? `, Paragraph ${citation.paragraphNumber}` : ''}
                         </p>
                       </button>
                       <div className="flex shrink-0 gap-1">
@@ -752,7 +752,7 @@ export function CitationsPage() {
       ) : (data?.items.length ?? 0) === 0 ? (
         <EmptyState
           title="No saved citations"
-          description="Save a passage from semantic search or an AI answer to keep it in your workspace."
+          description="Save a passage from search results or an AI answer to keep it in your workspace."
           icon={<Scale className="size-5" />}
           action={
             <Button size="sm" asChild>
@@ -765,7 +765,7 @@ export function CitationsPage() {
           {grouped.map(([group, citations]) => (
             <div key={group}>
               <p className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                <FolderKanban className="size-3.5" /> {group} · {citations.length}
+                <FolderKanban className="size-3.5" /> {group} ({citations.length})
               </p>
               <div className="grid gap-2 lg:grid-cols-2">
                 {citations.map((citation) => (
@@ -774,8 +774,8 @@ export function CitationsPage() {
                       <button type="button" className="min-w-0 text-left" onClick={() => openCitation(navigate, { ...citation, verified: true })}>
                         <p className="truncate text-[12.5px] font-medium">{citation.documentTitle}</p>
                         <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          {citation.court ? `${citation.court} · ` : ''}Page {citation.pageNumber ?? 'n/a'}
-                          {citation.paragraphNumber ? ` · Paragraph ${citation.paragraphNumber}` : ''}
+                          {citation.court ? `${citation.court}, ` : ''}Page {citation.pageNumber ?? 'n/a'}
+                          {citation.paragraphNumber ? `, Paragraph ${citation.paragraphNumber}` : ''}
                         </p>
                       </button>
                       <div className="flex shrink-0 gap-1">
@@ -890,7 +890,7 @@ export function NotesPage() {
                 <div className="min-w-0">
                   <CardTitle className="truncate">{note.title}</CardTitle>
                   <p className="mt-0.5 text-[10.5px] text-muted-foreground">
-                    {note.project ? note.project.name : 'Unfiled'} · {relativeTime(note.updatedAt)}
+                    {note.project ? note.project.name : 'Unfiled'}, updated {relativeTime(note.updatedAt)}
                   </p>
                 </div>
                 <DropdownMenu>

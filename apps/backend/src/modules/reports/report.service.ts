@@ -113,7 +113,7 @@ export function streamPdfReport(res: Response, data: ReportData, safeName: strin
 
   doc.fontSize(20).fillColor('#111827').text(data.project.name, { align: 'left' });
   doc.moveDown(0.2);
-  doc.fontSize(10).fillColor('#6b7280').text(`Legal Research Report · Generated ${data.generatedAt.toUTCString()}`);
+  doc.fontSize(10).fillColor('#6b7280').text(`Legal Research Report, Generated ${data.generatedAt.toUTCString()}`);
   doc.moveDown(1);
 
   doc.fontSize(13).fillColor('#111827').text('Research question');
@@ -137,9 +137,9 @@ export function streamPdfReport(res: Response, data: ReportData, safeName: strin
         .fontSize(9)
         .fillColor('#4b5563')
         .text(
-          `${d.court ?? 'Court not recorded'} · ${d.caseNumber ?? 'Case number not recorded'} · Decided ${formatDate(
+          `${d.court ?? 'Court not recorded'}, ${d.caseNumber ?? 'Case number not recorded'}, Decided ${formatDate(
             d.decisionDate,
-          )} · ${d.pageCount} pages`,
+          )}, ${d.pageCount} pages`,
         );
       doc.moveDown(0.3);
     });
@@ -167,9 +167,9 @@ export function streamPdfReport(res: Response, data: ReportData, safeName: strin
       doc
         .fontSize(9.5)
         .fillColor('#111827')
-        .text(`[${i + 1}] ${c.documentTitle} — page ${c.pageNumber ?? 'n/a'}`);
+        .text(`[${i + 1}] ${c.documentTitle}, page ${c.pageNumber ?? 'n/a'}`);
       doc.fontSize(9).fillColor('#4b5563').text(
-        `${c.court ?? 'Court not recorded'}${c.paragraphNumber ? ` · paragraph ${c.paragraphNumber}` : ''}`,
+        `${c.court ?? 'Court not recorded'}${c.paragraphNumber ? `, paragraph ${c.paragraphNumber}` : ''}`,
       );
       doc.fontSize(9).fillColor('#374151').text(`"${c.excerpt.replace(/\s+/g, ' ').slice(0, 600)}"`, {
         indent: 12,
@@ -197,7 +197,7 @@ export async function docxReportBuffer(data: ReportData): Promise<Buffer> {
     new Paragraph({
       children: [
         new TextRun({
-          text: `Legal Research Report · Generated ${data.generatedAt.toUTCString()}`,
+          text: `Legal Research Report, Generated ${data.generatedAt.toUTCString()}`,
           color: '6b7280',
           size: 18,
         }),
@@ -219,9 +219,9 @@ export async function docxReportBuffer(data: ReportData): Promise<Buffer> {
           children: [new TextRun({ text: d.title, bold: true })],
         }),
         new Paragraph(
-          `${d.court ?? 'Court not recorded'} · ${d.caseNumber ?? 'Case number not recorded'} · Decided ${formatDate(
+          `${d.court ?? 'Court not recorded'}, ${d.caseNumber ?? 'Case number not recorded'}, Decided ${formatDate(
             d.decisionDate,
-          )} · ${d.pageCount} pages`,
+          )}, ${d.pageCount} pages`,
         ),
       );
     }
@@ -251,7 +251,7 @@ export async function docxReportBuffer(data: ReportData): Promise<Buffer> {
         new Paragraph({
           children: [
             new TextRun({
-              text: `[${index + 1}] ${c.documentTitle} — page ${c.pageNumber ?? 'n/a'}`,
+              text: `[${index + 1}] ${c.documentTitle}, page ${c.pageNumber ?? 'n/a'}`,
               bold: true,
             }),
           ],

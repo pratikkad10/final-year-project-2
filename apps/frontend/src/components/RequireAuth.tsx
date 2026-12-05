@@ -9,7 +9,7 @@ export function RequireAuth() {
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Spinner /> Loading your workspace…
+        <Spinner /> Loading your workspace
       </div>
     );
   }

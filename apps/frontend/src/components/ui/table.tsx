@@ -50,8 +50,8 @@ export function PaginationBar({
   return (
     <div className="flex flex-col gap-2 border-t border-border px-3 py-2.5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
       <span>
-        {label ? `${label} · ` : ''}
-        {pagination.total.toLocaleString()} result{pagination.total === 1 ? '' : 's'} · page {pagination.page} of{' '}
+        {label ? `${label}: ` : ''}
+        {pagination.total.toLocaleString()} result{pagination.total === 1 ? '' : 's'}, page {pagination.page} of{' '}
         {Math.max(1, pagination.totalPages)}
       </span>
       <div className="flex items-center gap-1">

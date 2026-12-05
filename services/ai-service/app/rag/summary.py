@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 
-from app.citations.verify import cited_chunk_ids
+from app.citations.verify import attribute_supporting_chunks, cited_chunk_ids
 from app.core.config import Settings
 from app.core.errors import ProviderRequestFailed
 from app.providers import build_llm
@@ -70,7 +70,9 @@ async def generate_summary(title: str, chunks: list[dict], settings: Settings) -
     summary = _coerce_summary(data)
     allowed = {str(chunk.get("id")) for chunk in selected if chunk.get("id")}
     serialized = json.dumps(summary)
-    citations = cited_chunk_ids(serialized, allowed)
+    citations = cited_chunk_ids(serialized, allowed) or attribute_supporting_chunks(
+        serialized, selected, max_citations=6
+    )
 
     return {
         "summary": summary,

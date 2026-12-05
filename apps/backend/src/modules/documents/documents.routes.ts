@@ -217,8 +217,11 @@ documentsRouter.get(
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
     const { buffer, fileName } = await downloadDocumentBuffer(user.id, req.params.id);
+    const disposition = req.query.inline === 'true' ? 'inline' : 'attachment';
+    const safeName = fileName.replace(/[\r\n"]/g, '');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace(/"/g, '')}"`);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
     res.send(buffer);
   }),
 );

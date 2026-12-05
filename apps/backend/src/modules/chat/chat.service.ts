@@ -1,16 +1,32 @@
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { NotFoundError, ValidationError } from '../../utils/errors';
-import { hybridRetrieve, assertOwnedDocuments } from '../../services/retrieval.service';
+import {
+  assertOwnedDocuments,
+  enrichContextNeighbors,
+  hybridRetrieve,
+  isScopedOverviewQuestion,
+} from '../../services/retrieval.service';
 import { aiClient } from '../../services/aiClient.service';
-import { applyVerifiedCitations, verifyCitations } from '../../services/citation.service';
-import { assertTokenBudget, logAIUsage } from '../../services/usage.service';
+import {
+  applyVerifiedCitations,
+  extractUuidCandidates,
+  sanitizeReadableResponse,
+  verifyStoredChunkIds,
+} from '../../services/citation.service';
+import { NO_EVIDENCE_ANSWER, streamGroundedAnswer } from '../../services/rag.service';
+import { assertTokenBudget } from '../../services/usage.service';
 import type { VerifiedCitation } from '../../services/citation.service';
 
-export const NO_EVIDENCE_ANSWER =
-  'I could not find supporting passages in your authorised judgments for this question. ' +
-  'I will not speculate or invent case details. Try rephrasing, selecting different judgments, ' +
-  'or uploading the relevant judgment first.';
+export { NO_EVIDENCE_ANSWER };
+
+function needsContextualRewrite(question: string): boolean {
+  const words = question.trim().split(/\s+/);
+  if (words.length <= 7) return true;
+  return /\b(it|its|this|that|these|those|they|their|them|he|she|his|her|said|same|above|earlier|previous|former|latter|therein|thereof|the case|the judgment|the order|the court)\b/i.test(
+    question,
+  );
+}
 
 export async function getOwnedSession(ownerId: string, sessionId: string) {
   const session = await prisma.chatSession.findFirst({
@@ -40,7 +56,7 @@ export async function listSessions(ownerId: string) {
     updatedAt: s.updatedAt,
     messageCount: s._count.messages,
     documentCount: s._count.documents,
-    lastMessage: s.messages[0] ? s.messages[0].content.slice(0, 160) : null,
+    lastMessage: s.messages[0] ? sanitizeReadableResponse(s.messages[0].content).slice(0, 160) : null,
   }));
 }
 
@@ -96,33 +112,77 @@ export async function getSessionDetail(ownerId: string, sessionId: string) {
     orderBy: { createdAt: 'asc' },
     include: { citations: { orderBy: { rank: 'asc' } } },
   });
+
+  const hydratedMessages = await Promise.all(
+    messages.map(async (m) => {
+      if (m.role !== 'ASSISTANT') {
+        return {
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          status: m.status,
+          latencyMs: m.latencyMs,
+          error: m.error,
+          createdAt: m.createdAt,
+          citations: [],
+        };
+      }
+
+      if (m.citations.length > 0) {
+        return {
+          id: m.id,
+          role: m.role,
+          content: sanitizeReadableResponse(m.content),
+          status: m.status,
+          latencyMs: m.latencyMs,
+          error: m.error,
+          createdAt: m.createdAt,
+          citations: m.citations.map((c) => ({
+            id: c.id,
+            chunkId: c.chunkId,
+            documentId: c.documentId,
+            pageNumber: c.pageNumber,
+            paragraphNumber: c.paragraphNumber,
+            excerpt: c.excerpt,
+            verified: c.verified,
+            rank: c.rank,
+          })),
+        };
+      }
+
+      // Recover verified citations if a stored response kept inline chunk UUIDs without persisted rows.
+      const uuidCandidates = extractUuidCandidates(m.content);
+      const recovered = uuidCandidates.length > 0 ? await verifyStoredChunkIds(uuidCandidates, ownerId) : [];
+      const formatted = applyVerifiedCitations(m.content, recovered);
+      return {
+        id: m.id,
+        role: m.role,
+        content: sanitizeReadableResponse(formatted.content),
+        status: m.status,
+        latencyMs: m.latencyMs,
+        error: m.error,
+        createdAt: m.createdAt,
+        citations: formatted.citations.map((c) => ({
+          id: c.chunkId,
+          chunkId: c.chunkId,
+          documentId: c.documentId,
+          pageNumber: c.pageNumber,
+          paragraphNumber: c.paragraphNumber,
+          excerpt: c.excerpt,
+          verified: c.verified,
+          rank: c.rank,
+        })),
+      };
+    }),
+  );
+
   return {
     id: session.id,
     title: session.title,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     documents: session.documents.map((d) => d.document),
-    messages: messages.map((m) => ({
-      id: m.id,
-      role: m.role,
-      content: m.content,
-      status: m.status,
-      provider: m.provider,
-      model: m.model,
-      latencyMs: m.latencyMs,
-      error: m.error,
-      createdAt: m.createdAt,
-      citations: m.citations.map((c) => ({
-        id: c.id,
-        chunkId: c.chunkId,
-        documentId: c.documentId,
-        pageNumber: c.pageNumber,
-        paragraphNumber: c.paragraphNumber,
-        excerpt: c.excerpt,
-        verified: c.verified,
-        rank: c.rank,
-      })),
-    })),
+    messages: hydratedMessages,
   };
 }
 
@@ -174,13 +234,31 @@ export async function runChatTurn(input: {
 
   const conversation = await conversationContext(input.sessionId);
 
+  let searchQuery = input.question;
+  if (conversation.length > 0 && needsContextualRewrite(input.question)) {
+    try {
+      const rewritten = await aiClient.rewriteQuery({ question: input.question, conversation });
+      if (rewritten.rewrittenQuery.trim().length >= 3) {
+        searchQuery = rewritten.rewrittenQuery.trim();
+      }
+    } catch {
+      // Fall back to the raw question if query rewriting is unavailable or rate-limited.
+    }
+  }
+
   const retrieval = await hybridRetrieve({
     userId: input.userId,
-    query: input.question,
+    query: searchQuery,
     documentIds: input.documentIds.length > 0 ? input.documentIds : undefined,
     limit: env.AI_MAX_CONTEXT_CHUNKS,
+    allowBroadDocumentSampling:
+      input.documentIds.length > 0 && isScopedOverviewQuestion(input.question),
   });
-  const chunks = retrieval.chunks;
+  const chunks = await enrichContextNeighbors(
+    input.userId,
+    retrieval.chunks,
+    env.AI_MAX_CONTEXT_CHUNKS,
+  );
 
   const assistantMessage = await prisma.chatMessage.create({
     data: { sessionId: input.sessionId, role: 'ASSISTANT', content: '', status: 'STREAMING' },
@@ -211,65 +289,38 @@ export async function runChatTurn(input: {
   }
 
   const startedAt = Date.now();
-  let fullText = '';
-  let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
-  let provider = 'unknown';
-  let model = 'unknown';
-  let citedChunkIds: string[] = [];
-  let insufficient = false;
-  let evidenceQuality: 'strong' | 'moderate' | 'weak' | 'insufficient' = 'moderate';
-
+  let streamResult;
   try {
-    for await (const event of aiClient.streamAnswer({
+    streamResult = await streamGroundedAnswer({
+      userId: input.userId,
       question: input.question,
       chunks,
       conversation,
-      mode: input.documentIds.length > 1 ? 'multi' : input.documentIds.length === 1 ? 'document' : 'library',
-    })) {
-      if (event.event === 'token') {
-        const text = String(event.data.text ?? '');
-        fullText += text;
-        input.onToken?.(text);
-      } else if (event.event === 'done') {
-        provider = String(event.data.provider ?? 'unknown');
-        model = String(event.data.model ?? 'unknown');
-        usage = (event.data.usage as typeof usage) ?? usage;
-        citedChunkIds = (event.data.citedChunkIds as string[]) ?? [];
-        insufficient = Boolean(event.data.insufficientEvidence);
-        evidenceQuality =
-          (event.data.evidenceQuality as typeof evidenceQuality | undefined) ?? 'moderate';
-        if (typeof event.data.answer === 'string' && event.data.answer.length > 0) {
-          fullText = event.data.answer;
-        }
-      } else if (event.event === 'error') {
-        throw new Error(String(event.data.message ?? 'AI streaming failed'));
-      }
-    }
+      scope: input.documentIds.length > 1 ? 'multi' : input.documentIds.length === 1 ? 'document' : 'library',
+      usageKind: 'CHAT',
+      onToken: input.onToken,
+    });
   } catch (err) {
     await prisma.chatMessage.update({
       where: { id: assistantMessage.id },
       data: {
-        content: fullText.slice(0, 20000),
+        content: '',
         status: 'FAILED',
         error: err instanceof Error ? err.message.slice(0, 1000) : 'Generation failed',
       },
     });
-    await logAIUsage({
-      userId: input.userId,
-      kind: 'CHAT',
-      provider,
-      model,
-      latencyMs: Date.now() - startedAt,
-      success: false,
-      error: err instanceof Error ? err.message : 'Generation failed',
-    });
     throw err;
   }
 
-  const verification = await verifyCitations(citedChunkIds, chunks, input.userId);
-  const { content, citations } = applyVerifiedCitations(fullText, verification.citations);
-  const finalContent = content || NO_EVIDENCE_ANSWER;
-  const noCitations = citations.length === 0;
+  const {
+    content: finalContent,
+    citations,
+    insufficientEvidence: insufficient,
+    provider,
+    model,
+    usage,
+    rejectedCitationCount,
+  } = streamResult;
 
   await prisma.$transaction(async (tx) => {
     await tx.chatMessage.update({
@@ -302,21 +353,11 @@ export async function runChatTurn(input: {
     await tx.chatSession.update({ where: { id: input.sessionId }, data: { updatedAt: new Date() } });
   });
 
-  await logAIUsage({
-    userId: input.userId,
-    kind: 'CHAT',
-    provider,
-    model,
-    usage,
-    latencyMs: Date.now() - startedAt,
-    success: true,
-  });
-
   return {
     messageId: assistantMessage.id,
     content: finalContent,
     citations,
-    insufficientEvidence: insufficient || noCitations,
+    insufficientEvidence: insufficient,
     provider,
     model,
     usage,
@@ -327,7 +368,7 @@ export async function runChatTurn(input: {
       notes: retrieval.notes,
       used: chunks.length,
     },
-    rejectedCitationCount: verification.rejectedIds.length,
+    rejectedCitationCount,
   };
 }
 
