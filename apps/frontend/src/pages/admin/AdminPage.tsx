@@ -266,7 +266,7 @@ export function AdminPage() {
                       ].map(([label, ok]) => (
                         <p key={String(label)} className="flex items-center justify-between text-[12px]">
                           <span className="text-muted-foreground">{label}</span>
-                          <Badge variant={ok ? 'success' : 'danger'}>{ok ? 'Operational' : 'Unavailable'}</Badge>
+                          <Badge variant={ok ? 'success' : 'danger'} dot>{ok ? 'Operational' : 'Unavailable'}</Badge>
                         </p>
                       ))
                     ) : (
@@ -325,7 +325,7 @@ export function AdminPage() {
                   <SelectItem value="all">All roles</SelectItem>
                   {['USER', 'RESEARCHER', 'ADMIN', 'SUPER_ADMIN'].map((role) => (
                     <SelectItem key={role} value={role}>
-                      {role.replace('_', ' ')}
+                      {titleCase(role)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -385,7 +385,7 @@ export function AdminPage() {
                           <SelectContent>
                             {['USER', 'RESEARCHER', 'ADMIN', 'SUPER_ADMIN'].map((role) => (
                               <SelectItem key={role} value={role}>
-                                {role.replace('_', ' ')}
+                                {titleCase(role)}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -486,8 +486,8 @@ export function AdminPage() {
                       </TableCell>
                       <TableCell className="max-w-[180px] truncate text-[11px] text-muted-foreground">{job.ownerEmail}</TableCell>
                       <TableCell>
-                        <Badge variant={job.status === 'FAILED' ? 'danger' : job.status === 'COMPLETED' ? 'success' : job.status === 'ACTIVE' ? 'primary' : 'warning'}>
-                          {job.status}
+                        <Badge variant={job.status === 'FAILED' ? 'danger' : job.status === 'COMPLETED' ? 'success' : job.status === 'ACTIVE' ? 'primary' : 'warning'} dot>
+                          {titleCase(job.status)}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-[11px] text-muted-foreground">{job.stage.replace(/_/g, ' ')}</TableCell>

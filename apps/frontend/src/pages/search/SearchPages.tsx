@@ -2,15 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BookOpen,
   BookmarkPlus,
   ExternalLink,
   Filter,
   History,
   MessageSquare,
   RotateCcw,
+  Scale,
   Search,
   ShieldCheck,
-  Sparkles,
   Square,
   Trash2,
   X,
@@ -125,12 +126,15 @@ function ResultCard({ result, terms, onSave }: { result: SearchResult; terms: st
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           {result.denseRank === 1 || result.keywordRank === 1 || result.phraseRank === 1 ? (
-            <Badge variant="primary">Top match</Badge>
+            <Badge variant="primary" dot>Top match</Badge>
           ) : null}
-          {result.denseRank !== null ? <Badge variant="primary">Semantic match</Badge> : null}
-          {result.phraseRank != null ? <Badge variant="success">Exact phrase</Badge> : null}
-          {result.keywordRank !== null ? <Badge variant="outline">Keyword match</Badge> : null}
-          <Badge variant="outline">Page {result.pageNumber}</Badge>
+          {result.phraseRank != null ? (
+            <Badge variant="success">Exact phrase</Badge>
+          ) : result.denseRank !== null ? (
+            <Badge variant="outline">Semantic match</Badge>
+          ) : result.keywordRank !== null ? (
+            <Badge variant="outline">Keyword match</Badge>
+          ) : null}
         </div>
       </div>
       <button
@@ -428,7 +432,7 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
         <CardContent className="space-y-4 p-4 sm:p-5">
           <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="relative flex-1">
-              <Sparkles className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-primary" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
@@ -672,38 +676,42 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
         <>
           {q.trim().length >= 3 ? (
             answerState.status === 'idle' ? (
-              <Card className="mb-4 border-primary/25 bg-primary/5">
+              <Card className="mb-4">
                 <CardContent className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-4">
-                  <div className="flex items-center gap-2 text-[12.5px] text-foreground">
-                    <Sparkles className="size-4 text-primary" />
-                    <span>Want an AI explanation grounded in these matching judgment passages?</span>
+                  <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+                    <BookOpen className="size-4 shrink-0 text-foreground" />
+                    <span>Want a summary explanation grounded in these matching judgment passages?</span>
                   </div>
                   <Button size="sm" variant="outline" onClick={() => void runAnswer()}>
-                    <Sparkles /> Explain with AI
+                    <Scale /> Explain from passages
                   </Button>
                 </CardContent>
               </Card>
             ) : (
-              <Card className="mb-4 border-primary/25 shadow-sm">
+              <Card className="mb-4 shadow-sm">
                 <CardContent className="p-4 sm:p-5">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="size-4 text-primary" />
-                      <span className="text-[13.5px] font-semibold">AI Research Answer</span>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Scale className="size-4 text-muted-foreground" />
+                      <span className="text-[13.5px] font-semibold text-foreground">Research Answer</span>
                       {answerState.status === 'streaming' ? (
-                        <Badge variant="outline" className="gap-1">
-                          <Spinner className="size-3" /> Generating
-                        </Badge>
-                      ) : answerState.insufficientEvidence ? (
-                        <Badge variant="warning">Outside library evidence</Badge>
-                      ) : answerState.evidenceQuality ? (
-                        <Badge variant={answerState.evidenceQuality === 'strong' ? 'success' : 'primary'}>
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                          <Spinner className="size-3" /> Preparing answer...
+                        </span>
+                      ) : !answerState.insufficientEvidence && answerState.evidenceQuality ? (
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                          <span
+                            aria-hidden="true"
+                            className={`size-1.5 rounded-full ${
+                              answerState.evidenceQuality === 'strong' ? 'bg-emerald-500' : 'bg-blue-500'
+                            }`}
+                          />
                           {answerState.evidenceQuality === 'strong'
                             ? 'Strong evidence'
                             : answerState.evidenceQuality === 'moderate'
                               ? 'Grounded answer'
                               : 'Limited evidence'}
-                        </Badge>
+                        </span>
                       ) : null}
                     </div>
                     <div className="flex items-center gap-2">
@@ -768,7 +776,7 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                 <span>
                   {data.pagination.total} matching passage{data.pagination.total === 1 ? '' : 's'} for “{data.query}”
                 </span>
-                <Badge variant="outline">{retrievalModeLabel(data.retrieval)}</Badge>
+                {data.pagination.total > 0 ? <span>{retrievalModeLabel(data.retrieval)}</span> : null}
               </div>
               {data.retrieval.notes.length > 0 ? (
                 <div className="mb-3">
@@ -873,7 +881,11 @@ export function SearchHistoryPage() {
                 {data?.items.map((item) => (
                   <TableRow key={item.id}>
                     <TableCell className="max-w-[420px]">
-                      <Link to={`/search?q=${encodeURIComponent(item.query)}`} className="truncate font-medium hover:underline">
+                      <Link
+                        to={`/search?q=${encodeURIComponent(item.query)}`}
+                        title={item.query}
+                        className="block truncate font-medium hover:underline"
+                      >
                         {item.query}
                       </Link>
                     </TableCell>

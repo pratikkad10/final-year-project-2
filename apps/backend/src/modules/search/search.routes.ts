@@ -4,7 +4,7 @@ import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { asyncHandler, getPagination, paginated } from '../../utils/http';
 import { validate } from '../../middleware/validate';
-import { authenticate, currentUser } from '../../middleware/auth';
+import { authenticate, currentUser, requireVerified } from '../../middleware/auth';
 import { aiLimiter } from '../../middleware/rateLimit';
 import {
   assertOwnedDocuments,
@@ -18,7 +18,7 @@ import { assertTokenBudget, logAIUsage } from '../../services/usage.service';
 import { auditFromRequest } from '../../services/audit.service';
 
 export const searchRouter = Router();
-searchRouter.use(authenticate);
+searchRouter.use(authenticate, requireVerified);
 
 const searchSchema = z.object({
   query: z.string().trim().min(2, 'Enter at least 2 characters').max(500),

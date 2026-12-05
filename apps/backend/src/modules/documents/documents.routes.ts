@@ -4,7 +4,7 @@ import multer from 'multer';
 import { env } from '../../config/env';
 import { asyncHandler } from '../../utils/http';
 import { validate } from '../../middleware/validate';
-import { authenticate, can, currentUser } from '../../middleware/auth';
+import { authenticate, can, currentUser, requireVerified } from '../../middleware/auth';
 import { auditFromRequest } from '../../services/audit.service';
 import { AppError, ValidationError } from '../../utils/errors';
 import {
@@ -43,7 +43,7 @@ const upload = multer({
 });
 
 export const documentsRouter = Router();
-documentsRouter.use(authenticate);
+documentsRouter.use(authenticate, requireVerified);
 
 documentsRouter.get(
   '/',

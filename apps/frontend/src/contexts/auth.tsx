@@ -23,6 +23,7 @@ interface AuthState {
   register: (input: { email: string; fullName: string; password: string }) => Promise<{
     user: User;
     devVerificationToken?: string;
+    verificationEmailDelivered?: boolean;
   }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -104,14 +105,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(
     async (input: { email: string; fullName: string; password: string }) => {
-      const data = await api<{ user: User; accessToken: string; devVerificationToken?: string }>('/auth/register', {
+      const data = await api<{
+        user: User;
+        accessToken: string;
+        devVerificationToken?: string;
+        verificationEmailDelivered?: boolean;
+      }>('/auth/register', {
         method: 'POST',
         json: input,
         auth: false,
       });
       setAccessToken(data.accessToken);
       const profile = await loadProfile();
-      return { user: profile, devVerificationToken: data.devVerificationToken };
+      return {
+        user: profile,
+        devVerificationToken: data.devVerificationToken,
+        verificationEmailDelivered: data.verificationEmailDelivered,
+      };
     },
     [loadProfile],
   );

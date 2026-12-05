@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../utils/http';
 import { validate } from '../../middleware/validate';
-import { authenticate, currentUser, requireAdmin } from '../../middleware/auth';
+import { authenticate, currentUser, requireAdmin, requireVerified } from '../../middleware/auth';
 import {
   adminRetryJob,
   adminStats,
@@ -19,7 +19,7 @@ import {
 } from './admin.service';
 
 export const adminRouter = Router();
-adminRouter.use(authenticate, requireAdmin());
+adminRouter.use(authenticate, requireVerified, requireAdmin());
 
 adminRouter.get(
   '/stats',

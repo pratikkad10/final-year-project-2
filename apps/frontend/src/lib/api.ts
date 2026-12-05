@@ -113,7 +113,9 @@ export async function apiBlob(path: string, options: ApiOptions = {}): Promise<B
 
 export interface StreamHandlers {
   onStart?: (data: Record<string, unknown>) => void;
+  onStage?: (data: { stage?: string; message?: string }) => void;
   onToken?: (data: { text: string }) => void;
+  onPartial?: (data: Record<string, unknown>) => void;
   onDone?: (data: Record<string, unknown>) => void;
   onError?: (message: string) => void;
 }
@@ -163,7 +165,9 @@ export async function streamApi(
       return;
     }
     if (event === 'start') handlers.onStart?.(data);
+    else if (event === 'stage') handlers.onStage?.({ stage: data.stage ? String(data.stage) : undefined, message: data.message ? String(data.message) : undefined });
     else if (event === 'token') handlers.onToken?.({ text: String(data.text ?? '') });
+    else if (event === 'partial') handlers.onPartial?.(data);
     else if (event === 'done') handlers.onDone?.(data);
     else if (event === 'error')
       handlers.onError?.(safeDetail(data.message) ?? 'The assistant could not finish this answer. Please try again.');

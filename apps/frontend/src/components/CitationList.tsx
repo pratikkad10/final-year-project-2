@@ -77,7 +77,7 @@ export function CitationList({ citations }: { citations: CitationItem[] }) {
                 {truncate(citation.excerpt, 240)}
               </p>
               {citation.verified ? (
-                <Badge variant="success" className="mt-2">
+                <Badge variant="success" dot className="mt-2">
                   Verified passage
                 </Badge>
               ) : null}

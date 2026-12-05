@@ -263,6 +263,55 @@ export interface SummaryResponse extends SummaryPayload {
   generatedAt: string;
 }
 
+export interface ComparisonCaseEntry {
+  documentId: string;
+  title: string;
+  facts: string;
+  legalIssues: string[];
+  arguments: string;
+  reasoning: string;
+  provisions: string[];
+  decision: string;
+}
+
+export interface ComparisonPayload {
+  cases: ComparisonCaseEntry[];
+  similarities: string[];
+  differences: string[];
+  conflicts: string[];
+  conclusion: string;
+}
+
+export interface ComparisonResponse {
+  id?: string;
+  title?: string;
+  focus?: string | null;
+  documentIds?: string[];
+  documentTitles?: string[];
+  availableDocumentIds?: string[];
+  comparison: ComparisonPayload;
+  citations: CitationItem[];
+  insufficientEvidence: boolean;
+  generatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ComparisonHistoryItem {
+  id: string;
+  title: string;
+  focus: string | null;
+  documentIds: string[];
+  documentTitles: string[];
+  caseCount: number;
+  similarityCount: number;
+  differenceCount: number;
+  conflictCount: number;
+  citationCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;

@@ -21,7 +21,6 @@ import {
   MessageSquare,
   Plus,
   Search,
-  Sparkles,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -156,7 +155,7 @@ export function DashboardPage() {
               <CardTitle>Document preparation activity</CardTitle>
               <p className="text-xs text-muted-foreground">Judgments prepared in the last 14 days</p>
             </div>
-            <Badge variant={data.queue.ok ? 'success' : 'danger'}>
+            <Badge variant={data.queue.ok ? 'success' : 'danger'} dot>
               {!data.queue.ok
                 ? 'Unavailable'
                 : data.queue.active > 0
@@ -214,7 +213,7 @@ export function DashboardPage() {
                 <span className="flex items-center gap-2 text-muted-foreground">
                   <BrainCircuit className="size-3.5" /> Answer assistant
                 </span>
-                <Badge variant={!data.ai.available || !data.ai.assistantReady ? 'danger' : data.ai.demoMode ? 'warning' : 'success'}>
+                <Badge variant={!data.ai.available || !data.ai.assistantReady ? 'danger' : data.ai.demoMode ? 'warning' : 'success'} dot>
                   {!data.ai.available
                     ? 'Offline'
                     : !data.ai.assistantReady
@@ -228,7 +227,7 @@ export function DashboardPage() {
                 <span className="flex items-center gap-2 text-muted-foreground">
                   <Database className="size-3.5" /> Smart search
                 </span>
-                <Badge variant={!data.ai.available || !data.ai.searchReady ? 'danger' : data.ai.demoMode ? 'warning' : 'success'}>
+                <Badge variant={!data.ai.available || !data.ai.searchReady ? 'danger' : data.ai.demoMode ? 'warning' : 'success'} dot>
                   {!data.ai.available
                     ? 'Offline'
                     : !data.ai.searchReady
@@ -346,7 +345,7 @@ export function DashboardPage() {
       <div className="mt-4 flex flex-wrap gap-2">
         <Button variant="outline" size="sm" asChild>
           <Link to="/assistant/new">
-            <Sparkles /> Ask a legal question
+            <MessageSquare /> Ask a legal question
           </Link>
         </Button>
         <Button variant="outline" size="sm" asChild>

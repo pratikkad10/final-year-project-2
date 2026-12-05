@@ -4,6 +4,8 @@ from app.core.config import Settings
 from app.providers.base import Usage
 from app.providers.openai_compat import HostedLLM
 from app.rag.answer import finalize_answer_payload, generate_answer, stream_answer_events
+from app.rag.compare import stream_comparison_events
+from app.rag.summary import parse_partial_json, stream_summary_events
 from app.retrieval.context import format_context, select_context
 
 CHUNK_ID = "11111111-1111-4111-8111-111111111111"
@@ -129,3 +131,85 @@ def test_select_context_balances_and_groups_multi_document_chunks():
     assert doc_ids.count("doc-2") == 3
     # Grouped cleanly by document order
     assert doc_ids == ["doc-1", "doc-1", "doc-1", "doc-2", "doc-2", "doc-2"]
+
+
+def test_parse_partial_json_recovers_incomplete_streaming_objects():
+    raw = '```json\n{"cases": [{"documentId": "doc-1", "facts": "The plaintiff filed a suit'
+    parsed = parse_partial_json(raw)
+    assert parsed is not None
+    assert parsed["cases"][0]["documentId"] == "doc-1"
+    assert "plaintiff filed" in parsed["cases"][0]["facts"]
+
+
+def test_stream_comparison_and_summary_emit_stages_partials_and_done(monkeypatch):
+    settings = Settings(
+        llm_provider="openrouter",
+        openrouter_api_key="test-key",
+        llm_model="test/model",
+        embedding_provider="none",
+    )
+    llm = HostedLLM(settings)
+
+    async def fake_compare_stream(path, payload):
+        assert payload["response_format"] == {"type": "json_object"}
+        assert payload["stream"] is True
+        json_text = (
+            '{"cases":[{"documentId":"doc-1","title":"Case 1","facts":"Facts 1",'
+            '"legalIssues":["Issue 1"],"arguments":"Args 1","reasoning":"Reason 1",'
+            '"provisions":["Sec 138"],"decision":"Dismissed"},'
+            '{"documentId":"doc-2","title":"Case 2","facts":"Facts 2",'
+            '"legalIssues":["Issue 2"],"arguments":"Args 2","reasoning":"Reason 2",'
+            '"provisions":["Sec 438"],"decision":"Allowed"}],'
+            '"similarities":["Both are appeals"],"differences":["Different provisions"],'
+            '"conflicts":[],"conclusion":"Distinct outcomes."}'
+        )
+        for i in range(0, len(json_text), 110):
+            yield {"model": "test/model", "choices": [{"delta": {"content": json_text[i : i + 110]}}]}
+
+    monkeypatch.setattr(llm._client, "_stream_post", fake_compare_stream)
+    monkeypatch.setattr("app.rag.compare.build_llm", lambda _s: llm)
+
+    async def run_compare():
+        events = []
+        async for name, data in stream_comparison_events(
+            [
+                {"id": "doc-1", "title": "Case 1", "chunks": sample_chunks()},
+                {"id": "doc-2", "title": "Case 2", "chunks": sample_chunks()},
+            ],
+            None,
+            settings,
+        ):
+            events.append((name, data))
+        return events
+
+    events = asyncio.run(run_compare())
+    names = [n for n, _ in events]
+    assert "stage" in names
+    assert "partial" in names
+    assert names[-1] == "done"
+    assert events[-1][1]["comparison"]["conclusion"] == "Distinct outcomes."
+
+    async def fake_summary_stream(path, payload):
+        json_text = (
+            '{"caseOverview":"Overview text.","parties":"A v. B","facts":"Facts.",'
+            '"legalIssues":["Issue"],"arguments":"Args","provisions":["Sec 138"],'
+            '"reasoning":"Reason","decision":"Allowed","observations":["Obs"]}'
+        )
+        for i in range(0, len(json_text), 110):
+            yield {"model": "test/model", "choices": [{"delta": {"content": json_text[i : i + 110]}}]}
+
+    monkeypatch.setattr(llm._client, "_stream_post", fake_summary_stream)
+    monkeypatch.setattr("app.rag.summary.build_llm", lambda _s: llm)
+
+    async def run_summary():
+        events = []
+        async for name, data in stream_summary_events("Case 1", sample_chunks(), settings):
+            events.append((name, data))
+        return events
+
+    sum_events = asyncio.run(run_summary())
+    sum_names = [n for n, _ in sum_events]
+    assert "stage" in sum_names
+    assert "partial" in sum_names
+    assert sum_names[-1] == "done"
+    assert sum_events[-1][1]["summary"]["decision"] == "Allowed"

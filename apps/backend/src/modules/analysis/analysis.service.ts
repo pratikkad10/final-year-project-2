@@ -1,8 +1,9 @@
 import type { EntityType, RelationshipType } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { aiClient } from '../../services/aiClient.service';
-import type { SummaryPayload } from '../../services/ai.types';
+import type { AIUsage, ComparisonResult, SummaryPayload, SummaryResult } from '../../services/ai.types';
 import { sampleDocumentEvidence, assertOwnedDocuments } from '../../services/retrieval.service';
+import { paginated } from '../../utils/http';
 import {
   applySummaryCitations,
   createCitationMapper,
@@ -86,49 +87,35 @@ function applyComparisonCitations(
   };
 }
 
-export async function generateSummary(userId: string, documentId: string, refresh = false) {
-  const doc = await ownedProcessedDocument(userId, documentId);
-  if (doc.summary && !refresh) {
-    const cached = doc.summary as Partial<SummaryPayload> & { citations?: VerifiedCitation[] };
-    let cachedCitations = Array.isArray(cached.citations) ? cached.citations : [];
-    if (cachedCitations.length === 0) {
-      const evidence = await sampleDocumentEvidence(userId, documentId, 40);
-      const inferredIds = inferSupportingChunkIds(JSON.stringify(cached), evidence, 6);
-      if (inferredIds.length > 0) {
-        cachedCitations = (await verifyCitations(inferredIds, evidence, userId)).citations;
-      }
+async function hydrateCachedSummary(
+  userId: string,
+  documentId: string,
+  rawSummary: unknown,
+): Promise<Record<string, unknown>> {
+  const cached = rawSummary as Partial<SummaryPayload> & { citations?: VerifiedCitation[] };
+  let cachedCitations = Array.isArray(cached.citations) ? cached.citations : [];
+  if (cachedCitations.length === 0) {
+    const evidence = await sampleDocumentEvidence(userId, documentId, 40);
+    const inferredIds = inferSupportingChunkIds(JSON.stringify(cached), evidence, 6);
+    if (inferredIds.length > 0) {
+      cachedCitations = (await verifyCitations(inferredIds, evidence, userId)).citations;
     }
-    const normalized = applySummaryCitations(cached, cachedCitations);
-    return normalizeStoredSummary({
-      ...normalized.summary,
-      citations: normalized.citations,
-      insufficientEvidence: false,
-    }) as Record<string, unknown>;
   }
+  const normalized = applySummaryCitations(cached, cachedCitations);
+  return normalizeStoredSummary({
+    ...normalized.summary,
+    citations: normalized.citations,
+    insufficientEvidence: false,
+  }) as Record<string, unknown>;
+}
 
-  const evidence = await sampleDocumentEvidence(userId, documentId, 40);
-  if (evidence.length === 0) {
-    throw new ValidationError('No extracted passages are available for this judgment');
-  }
-
-  const startedAt = Date.now();
-  let result;
-  try {
-    result = await aiClient.summarize(doc.title, evidence);
-  } catch (err) {
-    await logAIUsage({
-      userId,
-      documentId,
-      kind: 'SUMMARY',
-      provider: 'unavailable',
-      model: 'none',
-      latencyMs: Date.now() - startedAt,
-      success: false,
-      error: err instanceof Error ? err.message : 'Summary failed',
-    });
-    throw err;
-  }
-
+async function persistGeneratedSummary(
+  userId: string,
+  documentId: string,
+  result: SummaryResult,
+  evidence: Awaited<ReturnType<typeof sampleDocumentEvidence>>,
+  startedAt: number,
+) {
   const citedIds =
     result.citedChunkIds.length > 0
       ? result.citedChunkIds
@@ -165,10 +152,111 @@ export async function generateSummary(userId: string, documentId: string, refres
   return summary;
 }
 
-export async function compareDocuments(userId: string, documentIds: string[], focus?: string) {
-  if (documentIds.length < 2) throw new ValidationError('Select at least two judgments to compare');
-  if (documentIds.length > 4) throw new ValidationError('You can compare at most four judgments at once');
-  const owned = await assertOwnedDocuments(userId, documentIds);
+export async function generateSummary(userId: string, documentId: string, refresh = false) {
+  const doc = await ownedProcessedDocument(userId, documentId);
+  if (doc.summary && !refresh) {
+    return hydrateCachedSummary(userId, documentId, doc.summary);
+  }
+
+  const evidence = await sampleDocumentEvidence(userId, documentId, 40);
+  if (evidence.length === 0) {
+    throw new ValidationError('No extracted passages are available for this judgment');
+  }
+
+  const startedAt = Date.now();
+  let result;
+  try {
+    result = await aiClient.summarize(doc.title, evidence);
+  } catch (err) {
+    await logAIUsage({
+      userId,
+      documentId,
+      kind: 'SUMMARY',
+      provider: 'unavailable',
+      model: 'none',
+      latencyMs: Date.now() - startedAt,
+      success: false,
+      error: err instanceof Error ? err.message : 'Summary failed',
+    });
+    throw err;
+  }
+
+  return persistGeneratedSummary(userId, documentId, result, evidence, startedAt);
+}
+
+export async function streamSummary(
+  userId: string,
+  documentId: string,
+  refresh: boolean,
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+  signal?: AbortSignal,
+) {
+  const doc = await ownedProcessedDocument(userId, documentId);
+  if (doc.summary && !refresh) {
+    const cached = await hydrateCachedSummary(userId, documentId, doc.summary);
+    onEvent('done', cached);
+    return cached;
+  }
+
+  onEvent('stage', { stage: 'sampling', message: 'Sampling passages across the judgment...' });
+  const evidence = await sampleDocumentEvidence(userId, documentId, 40);
+  if (evidence.length === 0) {
+    throw new ValidationError('No extracted passages are available for this judgment');
+  }
+
+  const startedAt = Date.now();
+  let finalResult: SummaryResult | null = null;
+  try {
+    for await (const ev of aiClient.streamSummary(doc.title, evidence, signal)) {
+      if (ev.event === 'stage' || ev.event === 'partial') {
+        onEvent(ev.event, ev.data);
+      } else if (ev.event === 'done') {
+        finalResult = ev.data as unknown as SummaryResult;
+      } else if (ev.event === 'error') {
+        throw new Error(String(ev.data.message ?? 'Summary streaming failed'));
+      }
+    }
+  } catch (err) {
+    await logAIUsage({
+      userId,
+      documentId,
+      kind: 'SUMMARY',
+      provider: 'unavailable',
+      model: 'none',
+      latencyMs: Date.now() - startedAt,
+      success: false,
+      error: err instanceof Error ? err.message : 'Summary failed',
+    });
+    throw err;
+  }
+
+  if (!finalResult) {
+    throw new Error('The AI service did not complete the summary');
+  }
+
+  const summary = await persistGeneratedSummary(userId, documentId, finalResult, evidence, startedAt);
+  onEvent('done', summary as unknown as Record<string, unknown>);
+  return summary;
+}
+
+function shortenTitle(value: string, maxLength = 54): string {
+  const clean = value.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLength) return clean;
+  return `${clean.slice(0, maxLength - 3).trimEnd()}...`;
+}
+
+function buildComparisonTitle(titles: string[]): string {
+  if (titles.length === 0) return 'Judgment comparison';
+  if (titles.length === 1) return shortenTitle(titles[0], 90);
+  if (titles.length === 2) return `${shortenTitle(titles[0], 54)} vs ${shortenTitle(titles[1], 54)}`;
+  return `${shortenTitle(titles[0], 42)} vs ${shortenTitle(titles[1], 42)} (+${titles.length - 2} more)`;
+}
+
+async function prepareComparisonInputs(userId: string, documentIds: string[]) {
+  const uniqueIds = Array.from(new Set(documentIds));
+  if (uniqueIds.length < 2) throw new ValidationError('Select at least two judgments to compare');
+  if (uniqueIds.length > 4) throw new ValidationError('You can compare at most four judgments at once');
+  const owned = await assertOwnedDocuments(userId, uniqueIds);
   const notReady = owned.filter(
     (d) => d.status !== 'PROCESSED' && !(d.status === 'ARCHIVED' && Boolean(d.processedAt)),
   );
@@ -178,39 +266,250 @@ export async function compareDocuments(userId: string, documentIds: string[], fo
 
   const documents = [];
   const candidates = [];
-  for (const id of documentIds) {
+  const documentTitles: string[] = [];
+  for (const id of uniqueIds) {
     const evidence = await sampleDocumentEvidence(userId, id, 30);
     if (evidence.length === 0) throw new ValidationError('One of the selected judgments has no passages');
     const doc = owned.find((d) => d.id === id);
-    documents.push({ id, title: doc?.title ?? 'Untitled judgment', chunks: evidence });
+    const title = doc?.title ?? 'Untitled judgment';
+    documentTitles.push(title);
+    documents.push({ id, title, chunks: evidence });
     candidates.push(...evidence);
   }
+  return { documentIds: uniqueIds, documentTitles, documents, candidates };
+}
 
-  const startedAt = Date.now();
-  const result = await aiClient.compare(documents, focus);
+async function finalizeComparison(
+  userId: string,
+  result: ComparisonResult,
+  candidates: Awaited<ReturnType<typeof sampleDocumentEvidence>>,
+  startedAt: number,
+  meta: { documentIds: string[]; documentTitles: string[]; focus?: string },
+) {
   const citedIds =
     result.citedChunkIds.length > 0
       ? result.citedChunkIds
       : inferSupportingChunkIds(JSON.stringify(result.comparison), candidates, 8);
   const verification = await verifyCitations(citedIds, candidates, userId);
   const formatted = applyComparisonCitations(result.comparison, verification.citations);
+  const normalizedFocus = meta.focus?.trim() ? meta.focus.trim() : null;
+
+  const saved = await prisma.judgmentComparison.create({
+    data: {
+      ownerId: userId,
+      title: buildComparisonTitle(meta.documentTitles),
+      focus: normalizedFocus,
+      documentIds: meta.documentIds,
+      documentTitles: meta.documentTitles,
+      comparison: formatted.comparison as never,
+      citations: formatted.citations as never,
+      insufficientEvidence: false,
+    },
+  });
 
   await logAIUsage({
     userId,
     kind: 'COMPARISON',
     provider: result.provider,
     model: result.model,
-    usage: result.usage,
+    usage: result.usage as AIUsage,
     latencyMs: Date.now() - startedAt,
     success: true,
   });
 
   return {
+    id: saved.id,
+    title: saved.title,
+    focus: saved.focus,
+    documentIds: saved.documentIds,
+    documentTitles: saved.documentTitles,
+    availableDocumentIds: saved.documentIds,
     comparison: formatted.comparison,
     citations: formatted.citations,
-    insufficientEvidence: false,
-    generatedAt: new Date().toISOString(),
+    insufficientEvidence: saved.insufficientEvidence,
+    generatedAt: saved.createdAt.toISOString(),
+    createdAt: saved.createdAt.toISOString(),
+    updatedAt: saved.updatedAt.toISOString(),
   };
+}
+
+export async function compareDocuments(userId: string, documentIds: string[], focus?: string) {
+  const { documentIds: resolvedIds, documentTitles, documents, candidates } = await prepareComparisonInputs(
+    userId,
+    documentIds,
+  );
+  const startedAt = Date.now();
+  const result = await aiClient.compare(documents, focus);
+  return finalizeComparison(userId, result, candidates, startedAt, {
+    documentIds: resolvedIds,
+    documentTitles,
+    focus,
+  });
+}
+
+export async function streamComparison(
+  userId: string,
+  documentIds: string[],
+  focus: string | undefined,
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+  signal?: AbortSignal,
+) {
+  onEvent('stage', { stage: 'sampling', message: `Loading passages from ${documentIds.length} judgments...` });
+  const { documentIds: resolvedIds, documentTitles, documents, candidates } = await prepareComparisonInputs(
+    userId,
+    documentIds,
+  );
+
+  const startedAt = Date.now();
+  let finalResult: ComparisonResult | null = null;
+  try {
+    for await (const ev of aiClient.streamCompare(documents, focus, signal)) {
+      if (ev.event === 'stage' || ev.event === 'partial') {
+        onEvent(ev.event, ev.data);
+      } else if (ev.event === 'done') {
+        finalResult = ev.data as unknown as ComparisonResult;
+      } else if (ev.event === 'error') {
+        throw new Error(String(ev.data.message ?? 'Comparison streaming failed'));
+      }
+    }
+  } catch (err) {
+    await logAIUsage({
+      userId,
+      kind: 'COMPARISON',
+      provider: 'unavailable',
+      model: 'none',
+      latencyMs: Date.now() - startedAt,
+      success: false,
+      error: err instanceof Error ? err.message : 'Comparison failed',
+    });
+    throw err;
+  }
+
+  if (!finalResult) {
+    throw new Error('The AI service did not complete the comparison');
+  }
+
+  const comparison = await finalizeComparison(userId, finalResult, candidates, startedAt, {
+    documentIds: resolvedIds,
+    documentTitles,
+    focus,
+  });
+  onEvent('done', comparison as unknown as Record<string, unknown>);
+  return comparison;
+}
+
+export async function listComparisons(
+  userId: string,
+  options: { page: number; limit: number; skip: number; take: number; query?: string },
+) {
+  const search = options.query?.trim();
+  const where = {
+    ownerId: userId,
+    ...(search
+      ? {
+          OR: [
+            { title: { contains: search, mode: 'insensitive' as const } },
+            { focus: { contains: search, mode: 'insensitive' as const } },
+          ],
+        }
+      : {}),
+  };
+
+  const [rows, total] = await Promise.all([
+    prisma.judgmentComparison.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: options.skip,
+      take: options.take,
+      select: {
+        id: true,
+        title: true,
+        focus: true,
+        documentIds: true,
+        documentTitles: true,
+        comparison: true,
+        citations: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    }),
+    prisma.judgmentComparison.count({ where }),
+  ]);
+
+  const items = rows.map((row) => {
+    const rawComparison = row.comparison as Partial<{
+      cases: unknown[];
+      similarities: unknown[];
+      differences: unknown[];
+      conflicts: unknown[];
+    }> | null;
+    const rawCitations = Array.isArray(row.citations) ? row.citations : [];
+    return {
+      id: row.id,
+      title: row.title,
+      focus: row.focus,
+      documentIds: row.documentIds,
+      documentTitles: row.documentTitles,
+      caseCount: Array.isArray(rawComparison?.cases) ? rawComparison.cases.length : row.documentIds.length,
+      similarityCount: Array.isArray(rawComparison?.similarities) ? rawComparison.similarities.length : 0,
+      differenceCount: Array.isArray(rawComparison?.differences) ? rawComparison.differences.length : 0,
+      conflictCount: Array.isArray(rawComparison?.conflicts) ? rawComparison.conflicts.length : 0,
+      citationCount: rawCitations.length,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  });
+
+  return paginated(items, total, options.page, options.limit);
+}
+
+export async function getComparison(userId: string, comparisonId: string) {
+  const row = await prisma.judgmentComparison.findFirst({
+    where: { id: comparisonId, ownerId: userId },
+  });
+  if (!row) throw new NotFoundError('Comparison');
+
+  const docs =
+    row.documentIds.length > 0
+      ? await prisma.document.findMany({
+          where: { id: { in: row.documentIds }, ownerId: userId, deletedAt: null },
+          select: { id: true, status: true, processedAt: true },
+        })
+      : [];
+  const readyIds = new Set(
+    docs
+      .filter((d) => d.status === 'PROCESSED' || (d.status === 'ARCHIVED' && Boolean(d.processedAt)))
+      .map((d) => d.id),
+  );
+
+  return {
+    id: row.id,
+    title: row.title,
+    focus: row.focus,
+    documentIds: row.documentIds,
+    documentTitles: row.documentTitles,
+    availableDocumentIds: row.documentIds.filter((id) => readyIds.has(id)),
+    comparison: row.comparison as unknown as ComparisonResult['comparison'],
+    citations: Array.isArray(row.citations) ? (row.citations as unknown as VerifiedCitation[]) : [],
+    insufficientEvidence: row.insufficientEvidence,
+    generatedAt: row.createdAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function deleteComparison(userId: string, comparisonId: string) {
+  const result = await prisma.judgmentComparison.deleteMany({
+    where: { id: comparisonId, ownerId: userId },
+  });
+  if (result.count === 0) throw new NotFoundError('Comparison');
+}
+
+export async function clearComparisons(userId: string) {
+  const result = await prisma.judgmentComparison.deleteMany({
+    where: { ownerId: userId },
+  });
+  return { deleted: result.count };
 }
 
 function evidenceIndex(

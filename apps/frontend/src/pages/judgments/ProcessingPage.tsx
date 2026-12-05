@@ -54,7 +54,7 @@ export function ProcessingPage() {
         breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Processing Status' }]}
         actions={
           <>
-            <Badge variant={isFetching ? 'warning' : 'success'}>{isFetching ? 'Refreshing' : 'Live'}</Badge>
+            <Badge variant={isFetching ? 'warning' : 'success'} dot>{isFetching ? 'Refreshing' : 'Live'}</Badge>
             <Button variant="outline" size="sm" onClick={() => void refetch()}>
               <RotateCcw /> Refresh now
             </Button>
@@ -130,10 +130,14 @@ export function ProcessingPage() {
                 return (
                   <TableRow key={doc.id}>
                     <TableCell className="max-w-[260px]">
-                      <Link to={`/judgments/${doc.id}`} className="truncate font-medium hover:underline">
+                      <Link
+                        to={`/judgments/${doc.id}`}
+                        title={doc.title}
+                        className="block truncate font-medium hover:underline"
+                      >
                         {doc.title}
                       </Link>
-                      <p className="text-[11px] text-muted-foreground">{doc.originalFileName}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">{doc.originalFileName}</p>
                     </TableCell>
                     <TableCell>
                       <StatusBadge status={doc.status} />

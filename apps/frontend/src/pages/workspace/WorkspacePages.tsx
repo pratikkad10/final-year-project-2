@@ -21,7 +21,7 @@ import {
 import { notify, quantity } from '@/lib/notify';
 import { api, apiUrl, getAccessToken } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { downloadBlob, formatDate, relativeTime, truncate } from '@/lib/utils';
+import { downloadBlob, formatDate, relativeTime, titleCase, truncate } from '@/lib/utils';
 import type { ProjectSummary, ResearchNote, SavedCitation } from '@/types/api';
 import {
   Alert,
@@ -212,11 +212,13 @@ export function ProjectsPage() {
                 </DropdownMenu>
               </CardHeader>
               <CardContent className="flex flex-1 flex-col justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant={STATUS_VARIANT[project.status] ?? 'default'}>{project.status}</Badge>
-                  <Badge variant="outline">{project.documentCount} judgments</Badge>
-                  <Badge variant="outline">{project.citationCount} citations</Badge>
-                  <Badge variant="outline">{project.noteCount} notes</Badge>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
+                  <Badge variant={STATUS_VARIANT[project.status] ?? 'default'} dot>
+                    {titleCase(project.status)}
+                  </Badge>
+                  <span className="tabular-nums">
+                    {quantity(project.documentCount, 'judgment')} · {quantity(project.citationCount, 'citation')} · {quantity(project.noteCount, 'note')}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-[10.5px] text-muted-foreground">Updated {relativeTime(project.updatedAt)}</span>
@@ -448,7 +450,7 @@ export function ProjectDetailPage() {
 
       <div className="mb-4 grid gap-3 sm:grid-cols-4">
         {[
-          { label: 'Status', value: project.status },
+          { label: 'Status', value: titleCase(project.status) },
           { label: 'Judgments', value: project.documents.length },
           { label: 'Verified citations', value: project.citations.length },
           { label: 'Notes', value: project.notes.length },
@@ -489,19 +491,27 @@ export function ProjectDetailPage() {
                     <TableHead>Court</TableHead>
                     <TableHead>Decided</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="w-24" />
+                    <TableHead className="w-12" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {project.documents.map((doc) => (
                     <TableRow key={doc.id}>
-                      <TableCell className="max-w-[320px]">
-                        <Link to={`/judgments/${doc.id}`} className="truncate font-medium hover:underline">
+                      <TableCell className="max-w-[340px]">
+                        <Link
+                          to={`/judgments/${doc.id}`}
+                          title={doc.title}
+                          className="block truncate font-medium hover:underline"
+                        >
                           {doc.title}
                         </Link>
                         <p className="text-[11px] text-muted-foreground">{doc.pageCount} pages</p>
                       </TableCell>
-                      <TableCell className="text-[11.5px] text-muted-foreground">{doc.court ?? '-'}</TableCell>
+                      <TableCell className="max-w-[240px] text-[11.5px] text-muted-foreground">
+                        <span className="block truncate" title={doc.court ?? undefined}>
+                          {doc.court ?? '-'}
+                        </span>
+                      </TableCell>
                       <TableCell className="whitespace-nowrap text-[11.5px] text-muted-foreground">{formatDate(doc.decisionDate)}</TableCell>
                       <TableCell>
                         <StatusBadge status={doc.status} />
@@ -790,7 +800,7 @@ export function CitationsPage() {
                     <p className="mt-2 line-clamp-4 border-l-2 border-border pl-2 text-[11.5px] leading-relaxed text-muted-foreground">{citation.excerpt}</p>
                     {citation.note ? <p className="mt-1.5 text-[11px] italic text-muted-foreground">Note: {citation.note}</p> : null}
                     <div className="mt-2 flex items-center justify-between">
-                      <Badge variant="success">Verified passage</Badge>
+                      <Badge variant="success" dot>Verified passage</Badge>
                       <span className="text-[10px] text-muted-foreground">Saved {relativeTime(citation.createdAt)}</span>
                     </div>
                   </Card>

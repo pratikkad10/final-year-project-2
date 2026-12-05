@@ -10,11 +10,14 @@ import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '@/compone
 import { PaginationBar } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/overlays';
 
-const TONE: Record<NotificationItem['type'], 'default' | 'success' | 'warning' | 'danger'> = {
-  INFO: 'default',
-  SUCCESS: 'success',
-  WARNING: 'warning',
-  ERROR: 'danger',
+const NOTIFICATION_TYPE: Record<
+  NotificationItem['type'],
+  { label: string; variant: 'default' | 'success' | 'warning' | 'danger' }
+> = {
+  INFO: { label: 'Update', variant: 'default' },
+  SUCCESS: { label: 'Completed', variant: 'success' },
+  WARNING: { label: 'Attention', variant: 'warning' },
+  ERROR: { label: 'Failed', variant: 'danger' },
 };
 
 export function NotificationsPage() {
@@ -106,8 +109,15 @@ export function NotificationsPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-[13px] font-medium">{notification.title}</p>
-                      <Badge variant={TONE[notification.type]}>{notification.type}</Badge>
-                      {!notification.readAt ? <Badge variant="primary">Unread</Badge> : null}
+                      <Badge variant={(NOTIFICATION_TYPE[notification.type] ?? NOTIFICATION_TYPE.INFO).variant} dot>
+                        {(NOTIFICATION_TYPE[notification.type] ?? NOTIFICATION_TYPE.INFO).label}
+                      </Badge>
+                      {!notification.readAt ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary">
+                          <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+                          Unread
+                        </span>
+                      ) : null}
                     </div>
                     <p className="mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-muted-foreground">{notification.body}</p>
                     <p className="mt-1.5 text-[10.5px] text-muted-foreground" title={formatDateTime(notification.createdAt)}>

@@ -320,7 +320,11 @@ export function CollectionsPage() {
               {detail?.documents.map((doc) => (
                 <li key={doc.id} className="flex items-center gap-2 px-3 py-2">
                   <div className="min-w-0 flex-1">
-                    <Link to={`/judgments/${doc.id}`} className="truncate text-[12.5px] font-medium hover:underline">
+                    <Link
+                      to={`/judgments/${doc.id}`}
+                      title={doc.title}
+                      className="block truncate text-[12.5px] font-medium hover:underline"
+                    >
                       {doc.title}
                     </Link>
                     <p className="text-[11px] text-muted-foreground">{quantity(doc.pageCount, 'page')}</p>

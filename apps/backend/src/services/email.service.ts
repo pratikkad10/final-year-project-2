@@ -40,7 +40,7 @@ export function appLink(path: string): string {
 }
 
 export async function sendVerificationEmail(to: string, token: string): Promise<{ delivered: boolean }> {
-  const link = appLink(`/verify-email?token=${encodeURIComponent(token)}`);
+  const link = appLink(`/auth/verify-email?token=${encodeURIComponent(token)}`);
   return sendMail({
     to,
     subject: 'Verify your Legal Research Assistant email',
@@ -50,7 +50,7 @@ export async function sendVerificationEmail(to: string, token: string): Promise<
 }
 
 export async function sendPasswordResetEmail(to: string, token: string): Promise<{ delivered: boolean }> {
-  const link = appLink(`/reset-password?token=${encodeURIComponent(token)}`);
+  const link = appLink(`/auth/reset-password?token=${encodeURIComponent(token)}`);
   return sendMail({
     to,
     subject: 'Reset your Legal Research Assistant password',

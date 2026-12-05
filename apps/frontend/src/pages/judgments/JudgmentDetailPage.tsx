@@ -14,7 +14,6 @@ import {
   Play,
   RotateCcw,
   Save,
-  ShieldCheck,
   Square,
   Tags,
   Users,
@@ -22,7 +21,7 @@ import {
 import { notify } from '@/lib/notify';
 import { api, apiBlob } from '@/lib/api';
 import { errorText, safeDetail } from '@/lib/errors';
-import { downloadBlob, formatBytes, formatDate, formatDateTime, friendlyProcessingStage, truncate } from '@/lib/utils';
+import { downloadBlob, formatBytes, formatDate, formatDateTime, friendlyProcessingStage, titleCase, truncate } from '@/lib/utils';
 import type { CitationItem, DocumentDetail, SummaryResponse, Tag } from '@/types/api';
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, LoadingBlock, PageHeader, Progress, Skeleton, StatusBadge } from '@/components/ui/card';
 import { PaginationBar } from '@/components/ui/table';
@@ -362,7 +361,9 @@ export function JudgmentDetailPage() {
                   <div key={job.id} className="rounded-md border border-border">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
                       <div className="flex items-center gap-2">
-                        <Badge variant={job.status === 'COMPLETED' ? 'success' : job.status === 'FAILED' ? 'danger' : 'warning'}>{job.status}</Badge>
+                        <Badge variant={job.status === 'COMPLETED' ? 'success' : job.status === 'FAILED' ? 'danger' : 'warning'} dot>
+                          {titleCase(job.status)}
+                        </Badge>
                         <span className="text-[12px] text-muted-foreground">{friendlyProcessingStage(job.stage)}</span>
                         {job.attempts > 1 ? <span className="text-[11px] text-muted-foreground">retry {job.attempts}</span> : null}
                       </div>
@@ -478,11 +479,11 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
               />
             ) : (
               <div className="space-y-4">
-                <div className="flex flex-wrap gap-1.5">
-                  <Badge variant="success">
-                    <ShieldCheck className="size-3" /> {citations.length} verified citations
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Badge variant="success" dot>
+                    {citations.length} verified citations
                   </Badge>
-                  <Badge variant="default">{formatDateTime(summary.generatedAt)}</Badge>
+                  <span className="text-[11px] text-muted-foreground">Generated {formatDateTime(summary.generatedAt)}</span>
                 </div>
                 {[
                   ['Case overview', summary.caseOverview],
@@ -526,7 +527,7 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
                     <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Provisions</h3>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       {summary.provisions.map((provision) => (
-                        <Badge key={provision} variant="primary">
+                        <Badge key={provision} variant="outline">
                           {provision}
                         </Badge>
                       ))}
@@ -598,7 +599,7 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
                 <p className="text-muted-foreground">Tags</p>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {doc.tags.map((tag) => (
-                    <Badge key={tag.id} variant="primary">
+                    <Badge key={tag.id} variant="default">
                       {tag.name}
                     </Badge>
                   ))}

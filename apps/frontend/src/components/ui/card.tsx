@@ -7,7 +7,7 @@ import type { DocumentStatus } from '@/types/api';
 export { Button } from './button';
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-lg border border-border bg-card text-card-foreground', className)} {...props} />;
+  return <div className={cn('min-w-0 rounded-lg border border-border bg-card text-card-foreground', className)} {...props} />;
 }
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
@@ -31,28 +31,52 @@ export function CardFooter({ className, ...props }: React.HTMLAttributes<HTMLDiv
 }
 
 const badgeVariants = cva(
-  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4',
+  'inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-1.5 py-[1px] text-[11px] font-medium leading-4 transition-colors',
   {
     variants: {
       variant: {
-        default: 'border-transparent bg-muted text-muted-foreground',
-        primary: 'border-transparent bg-accent text-accent-foreground',
-        success: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300',
-        warning: 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300',
-        danger: 'border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300',
-        outline: 'border-border bg-transparent text-foreground',
+        default:
+          'border-border/80 bg-muted/60 text-muted-foreground dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400',
+        primary:
+          'border-border bg-card text-foreground dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-200',
+        success:
+          'border-border bg-card text-foreground dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-200',
+        warning:
+          'border-border bg-card text-foreground dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-200',
+        danger:
+          'border-border bg-card text-red-700 dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-red-400',
+        outline:
+          'border-border bg-transparent text-muted-foreground dark:border-zinc-800 dark:text-zinc-300',
       },
     },
     defaultVariants: { variant: 'default' },
   },
 );
 
+const BADGE_DOT: Record<NonNullable<VariantProps<typeof badgeVariants>['variant']>, string> = {
+  default: 'bg-zinc-400 dark:bg-zinc-500',
+  primary: 'bg-blue-500 dark:bg-blue-400',
+  success: 'bg-emerald-500',
+  warning: 'bg-amber-500',
+  danger: 'bg-red-500',
+  outline: 'bg-zinc-400 dark:bg-zinc-500',
+};
+
 export function Badge({
   className,
-  variant,
+  variant = 'default',
+  dot,
+  children,
   ...props
-}: React.HTMLAttributes<HTMLSpanElement> & VariantProps<typeof badgeVariants>) {
-  return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
+}: React.HTMLAttributes<HTMLSpanElement> & VariantProps<typeof badgeVariants> & { dot?: boolean }) {
+  const tone = variant ?? 'default';
+  const showDot = dot ?? (tone === 'primary' || tone === 'success' || tone === 'warning' || tone === 'danger');
+  return (
+    <span className={cn(badgeVariants({ variant }), className)} {...props}>
+      {showDot ? <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', BADGE_DOT[tone])} /> : null}
+      {children}
+    </span>
+  );
 }
 
 const STATUS_MAP: Record<DocumentStatus, { label: string; variant: 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'outline' }> = {
@@ -69,7 +93,7 @@ const STATUS_MAP: Record<DocumentStatus, { label: string; variant: 'default' | '
 export function StatusBadge({ status, className }: { status: DocumentStatus; className?: string }) {
   const config = STATUS_MAP[status] ?? { label: status, variant: 'default' as const };
   return (
-    <Badge variant={config.variant} className={className}>
+    <Badge variant={config.variant} dot className={className}>
       {config.label}
     </Badge>
   );
@@ -116,17 +140,26 @@ export function Alert({
   action?: React.ReactNode;
 }) {
   const styles = {
-    info: 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100',
-    warning: 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100',
-    danger: 'border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100',
-    success: 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100',
+    info: 'border-border border-l-[3px] border-l-blue-500 bg-muted/40 text-foreground dark:border-zinc-800 dark:border-l-blue-500 dark:bg-zinc-900/70',
+    warning:
+      'border-border border-l-[3px] border-l-amber-500 bg-muted/40 text-foreground dark:border-zinc-800 dark:border-l-amber-500 dark:bg-zinc-900/70',
+    danger:
+      'border-border border-l-[3px] border-l-red-500 bg-muted/40 text-foreground dark:border-zinc-800 dark:border-l-red-500 dark:bg-zinc-900/70',
+    success:
+      'border-border border-l-[3px] border-l-emerald-500 bg-muted/40 text-foreground dark:border-zinc-800 dark:border-l-emerald-500 dark:bg-zinc-900/70',
+  } as const;
+  const iconTone = {
+    info: 'text-blue-600 dark:text-blue-400',
+    warning: 'text-amber-600 dark:text-amber-400',
+    danger: 'text-red-600 dark:text-red-400',
+    success: 'text-emerald-600 dark:text-emerald-400',
   } as const;
   return (
     <div className={cn('flex items-start gap-3 rounded-md border px-3.5 py-3 text-sm', styles[variant])} role="alert">
-      <AlertCircle className="mt-0.5 size-4 shrink-0" />
+      <AlertCircle className={cn('mt-0.5 size-4 shrink-0', iconTone[variant])} />
       <div className="min-w-0 flex-1">
-        {title ? <p className="font-medium">{title}</p> : null}
-        <div className={cn('text-[13px] leading-relaxed', title && 'mt-0.5 opacity-90')}>{children}</div>
+        {title ? <p className="font-medium text-foreground">{title}</p> : null}
+        <div className={cn('text-[12.5px] leading-relaxed text-muted-foreground', title && 'mt-0.5')}>{children}</div>
       </div>
       {action}
     </div>

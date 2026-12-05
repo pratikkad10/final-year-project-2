@@ -281,6 +281,7 @@ class HostedLLM:
         *,
         max_tokens: int = 1600,
         temperature: float = 0.1,
+        json_mode: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
         models = [self.model] + ([self.fallback_model] if self.fallback_model else [])
         last_error: Exception | None = None
@@ -296,6 +297,8 @@ class HostedLLM:
                 "max_tokens": max_tokens,
                 "stream": True,
             }
+            if json_mode:
+                payload["response_format"] = {"type": "json_object"}
             chunks: list[str] = []
             resolved_model = model
             raw_usage: dict[str, Any] = {}

@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { asyncHandler, getPagination, paginated } from '../../utils/http';
-import { authenticate, currentUser } from '../../middleware/auth';
+import { authenticate, currentUser, requireVerified } from '../../middleware/auth';
 import { prisma } from '../../config/prisma';
 
 export const notificationsRouter = Router();
-notificationsRouter.use(authenticate);
+notificationsRouter.use(authenticate, requireVerified);
 
 notificationsRouter.get(
   '/',

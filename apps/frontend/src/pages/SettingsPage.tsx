@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Laptop, LockKeyhole, LogOut, MailCheck, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
+import { Laptop, LockKeyhole, LogOut, MailCheck, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api } from '@/lib/api';
-import { formatDateTime, relativeTime } from '@/lib/utils';
+import { formatDateTime, relativeTime, titleCase } from '@/lib/utils';
 import type { User } from '@/types/api';
 import { useAuth } from '@/contexts/auth';
 import { useTheme } from '@/contexts/theme';
@@ -132,17 +132,17 @@ export function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
-              <Badge variant="outline">{user.role.replace('_', ' ')}</Badge>
+              <Badge variant="outline">{titleCase(user.role)}</Badge>
               {user.emailVerified ? (
-                <Badge variant="success">
-                  <Check className="size-3" /> Email verified
+                <Badge variant="success" dot>
+                  Email verified
                 </Badge>
               ) : (
-                <Badge variant="warning">Email not verified</Badge>
+                <Badge variant="warning" dot>Email not verified</Badge>
               )}
               {user.twoFactorEnabled ? (
-                <Badge variant="success">
-                  <ShieldCheck className="size-3" /> 2FA on
+                <Badge variant="success" dot>
+                  2FA enabled
                 </Badge>
               ) : null}
               {user.organization ? <Badge variant="default">{user.organization.name}</Badge> : null}
@@ -160,7 +160,7 @@ export function SettingsPage() {
               </Button>
             </div>
             {!user.emailVerified ? (
-              <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[11.5px] text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              <div className="rounded-md border border-border border-l-[3px] border-l-amber-500 bg-muted/40 p-3 text-[11.5px] text-foreground dark:border-zinc-800 dark:border-l-amber-500 dark:bg-zinc-900/70">
                 <p className="font-medium">Verify your email to secure your account.</p>
                 <p className="mt-0.5">Verification is required for sensitive actions such as password resets.</p>
                 <Button variant="outline" size="sm" className="mt-2" onClick={() => resend.mutate()} loading={resend.isPending}>
@@ -291,11 +291,14 @@ export function SettingsPage() {
               {user.permissions.length ? (
                 <div className="pt-2">
                   <p className="mb-1 text-[10.5px] uppercase tracking-wide">Permissions</p>
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1.5">
                     {user.permissions.map((permission) => (
-                      <Badge key={permission} variant="outline">
+                      <code
+                        key={permission}
+                        className="rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground"
+                      >
                         {permission}
-                      </Badge>
+                      </code>
                     ))}
                   </div>
                 </div>

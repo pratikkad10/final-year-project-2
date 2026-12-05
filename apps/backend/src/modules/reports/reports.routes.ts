@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../utils/http';
-import { authenticate, currentUser } from '../../middleware/auth';
+import { authenticate, currentUser, requireVerified } from '../../middleware/auth';
 import { auditFromRequest } from '../../services/audit.service';
 import { buildReportData, csvReport, docxReportBuffer, reportFileName, streamPdfReport } from './report.service';
 
 export const reportsRouter = Router();
-reportsRouter.use(authenticate);
+reportsRouter.use(authenticate, requireVerified);
 
 reportsRouter.get(
   '/projects/:id',
