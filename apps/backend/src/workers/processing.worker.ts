@@ -7,6 +7,7 @@ import { PROCESSING_QUEUE, redisConnectionOptions } from '../services/queue.serv
 import { aiClient } from '../services/aiClient.service';
 import { getObjectBuffer } from '../services/storage.service';
 import { markDocumentFailed, markDocumentProcessed } from '../modules/documents/documents.service';
+import { extractEntities, extractTimeline } from '../modules/analysis/analysis.service';
 import type { ChunkResult } from '../services/ai.types';
 
 interface JobData {
@@ -325,6 +326,16 @@ export function createProcessingWorker() {
           },
         });
         await markDocumentProcessed(documentId);
+        try {
+          await extractEntities(document.ownerId, documentId);
+        } catch (entityErr) {
+          logger.warn({ err: entityErr, documentId }, 'Automatic entity extraction failed; continuing');
+        }
+        try {
+          await extractTimeline(document.ownerId, documentId);
+        } catch (timelineErr) {
+          logger.warn({ err: timelineErr, documentId }, 'Automatic timeline extraction failed; continuing');
+        }
         logger.info({ documentId, chunks: chunking.chunks.length }, 'Document processed');
       } catch (err) {
         if (err instanceof CancelledError) {

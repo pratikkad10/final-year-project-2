@@ -21,13 +21,12 @@ import {
   MessageSquare,
   Plus,
   Search,
-  Sparkles,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { formatBytes, formatDate, relativeTime, titleCase } from '@/lib/utils';
 import type { DashboardData } from '@/types/api';
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Progress, Skeleton, StatusBadge } from '@/components/ui/card';
+import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Skeleton, StatusBadge } from '@/components/ui/card';
 
 function Stat({
   label,
@@ -66,7 +65,7 @@ export function DashboardPage() {
   if (isLoading) {
     return (
       <div>
-        <PageHeader title="Dashboard" description="Your judgment library, research activity and AI service status." />
+        <PageHeader title="Dashboard" description="Overview of your judgment library and recent research." />
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 8 }).map((_, index) => (
             <Skeleton key={index} className="h-[92px] w-full" />
@@ -99,13 +98,12 @@ export function DashboardPage() {
     label: new Date(day.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
   }));
   const hasActivity = chartData.some((day) => day.uploaded + day.processed + day.failed > 0);
-  const usagePercent = data.usage.tokenLimit > 0 ? (data.usage.tokensUsed / data.usage.tokenLimit) * 100 : 0;
 
   return (
     <div>
       <PageHeader
         title="Dashboard"
-        description="Your judgment library, research activity and AI service status."
+        description="Overview of your judgment library and recent research."
         breadcrumbs={[{ label: 'Legal Research Assistant' }, { label: 'Dashboard' }]}
         actions={
           <>
@@ -126,20 +124,19 @@ export function DashboardPage() {
       {data.documents.ocrRequired > 0 ? (
         <div className="mb-4">
           <Alert variant="warning" title="Scanned judgments need attention">
-            {data.documents.ocrRequired} document{data.documents.ocrRequired === 1 ? '' : 's'} could not be processed
-            because OCR is disabled on this deployment.{' '}
+            {data.documents.ocrRequired} document{data.documents.ocrRequired === 1 ? '' : 's'} could not be read
+            because the pages appear to be scanned images without selectable text.{' '}
             <Link className="underline" to="/judgments/processing">
-              Review processing status
+              View status
             </Link>
           </Alert>
         </div>
       ) : null}
 
-      {data.ai.providers?.llm.devProvider ? (
+      {data.ai.demoMode ? (
         <div className="mb-4">
-          <Alert variant="warning" title="Development AI provider is active">
-            Answers are extracted from retrieved passages without a generative model. Configure an OpenRouter model or
-            another hosted provider for reasoning-quality answers.
+          <Alert variant="warning" title="Preview mode is active">
+            Answers are summarised directly from matching judgment passages in this environment.
           </Alert>
         </div>
       ) : null}
@@ -147,7 +144,7 @@ export function DashboardPage() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Total judgments" value={data.documents.total} hint={`${data.documents.processed} processed`} icon={<FileStack className="size-4" />} to="/judgments" />
         <Stat label="Processing now" value={data.documents.processing} hint={`${data.documents.failed} failed`} icon={<Loader2 className="size-4" />} to="/judgments/processing" />
-        <Stat label="Research queries" value={data.research.total} hint={`${data.research.queries} searches · ${data.research.chatQuestions} questions`} icon={<MessageSquare className="size-4" />} to="/search/history" />
+        <Stat label="Research queries" value={data.research.total} hint={`${data.research.queries} searches, ${data.research.chatQuestions} questions`} icon={<MessageSquare className="size-4" />} to="/search/history" />
         <Stat label="Storage used" value={formatBytes(data.storage.bytesUsed)} hint={`${data.storage.documents} documents`} icon={<HardDrive className="size-4" />} />
       </div>
 
@@ -155,11 +152,17 @@ export function DashboardPage() {
         <Card className="lg:col-span-2">
           <CardHeader className="flex-row items-center justify-between">
             <div>
-              <CardTitle>Document processing activity</CardTitle>
-              <p className="text-xs text-muted-foreground">Background jobs created in the last 14 days</p>
+              <CardTitle>Document preparation activity</CardTitle>
+              <p className="text-xs text-muted-foreground">Judgments prepared in the last 14 days</p>
             </div>
-            <Badge variant={data.queue.ok ? 'success' : 'danger'}>
-              Queue {data.queue.ok ? `${data.queue.waiting} waiting · ${data.queue.active} active` : 'unavailable'}
+            <Badge variant={data.queue.ok ? 'success' : 'danger'} dot>
+              {!data.queue.ok
+                ? 'Unavailable'
+                : data.queue.active > 0
+                  ? `${data.queue.active} processing`
+                  : data.queue.waiting > 0
+                    ? `${data.queue.waiting} waiting`
+                    : 'Up to date'}
             </Badge>
           </CardHeader>
           <CardContent className="pt-4">
@@ -187,8 +190,8 @@ export function DashboardPage() {
               </div>
             ) : (
               <EmptyState
-                title="No processing activity yet"
-                description="Upload a judgment to start the extraction, chunking and embedding pipeline."
+                title="No activity yet"
+                description="Upload a judgment PDF to make it searchable and ready for research."
                 icon={<FileStack className="size-5" />}
                 action={
                   <Button size="sm" asChild>
@@ -203,49 +206,43 @@ export function DashboardPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>AI service status</CardTitle>
+              <CardTitle>Assistant status</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex items-center justify-between text-[12.5px]">
                 <span className="flex items-center gap-2 text-muted-foreground">
-                  <BrainCircuit className="size-3.5" /> Language model
+                  <BrainCircuit className="size-3.5" /> Answer assistant
                 </span>
-                <Badge variant={!data.ai.available || !data.ai.providers?.llm.configured ? 'danger' : data.ai.providers.llm.devProvider ? 'warning' : 'success'}>
+                <Badge variant={!data.ai.available || !data.ai.assistantReady ? 'danger' : data.ai.demoMode ? 'warning' : 'success'} dot>
                   {!data.ai.available
-                    ? 'Service offline'
-                    : !data.ai.providers?.llm.configured
-                      ? 'Not configured'
-                      : data.ai.providers.llm.devProvider
-                        ? 'Development'
-                        : data.ai.providers.llm.provider}
+                    ? 'Offline'
+                    : !data.ai.assistantReady
+                      ? 'Not set up'
+                      : data.ai.demoMode
+                        ? 'Preview'
+                        : 'Ready'}
                 </Badge>
               </div>
               <div className="flex items-center justify-between text-[12.5px]">
                 <span className="flex items-center gap-2 text-muted-foreground">
-                  <Database className="size-3.5" /> Embeddings
+                  <Database className="size-3.5" /> Smart search
                 </span>
-                <Badge variant={!data.ai.available || !data.ai.providers?.embedding.configured ? 'danger' : data.ai.providers.embedding.devProvider ? 'warning' : 'success'}>
+                <Badge variant={!data.ai.available || !data.ai.searchReady ? 'danger' : data.ai.demoMode ? 'warning' : 'success'} dot>
                   {!data.ai.available
-                    ? 'Service offline'
-                    : !data.ai.providers?.embedding.configured
-                      ? 'Not configured'
-                      : data.ai.providers.embedding.devProvider
-                        ? 'Development'
-                        : data.ai.providers.embedding.provider}
+                    ? 'Offline'
+                    : !data.ai.searchReady
+                      ? 'Not set up'
+                      : data.ai.demoMode
+                        ? 'Preview'
+                        : 'Ready'}
                 </Badge>
               </div>
               <div className="rounded-md bg-muted/60 p-2.5 text-[11px] text-muted-foreground">
                 <div className="flex justify-between">
-                  <span>Today's AI usage</span>
-                  <span className="font-medium text-foreground">
-                    {data.usage.tokensUsed.toLocaleString()} / {data.usage.tokenLimit.toLocaleString()} tokens
-                  </span>
+                  <span>Questions answered today</span>
+                  <span className="font-medium text-foreground tabular-nums">{data.usage.calls}</span>
                 </div>
-                <Progress value={usagePercent} className="mt-2" />
               </div>
-              {data.ai.providers?.notes?.length ? (
-                <p className="text-[11px] leading-relaxed text-muted-foreground">{data.ai.providers.notes[0]}</p>
-              ) : null}
             </CardContent>
           </Card>
 
@@ -264,7 +261,7 @@ export function DashboardPage() {
                   <Link key={project.id} to={`/workspace/projects/${project.id}`} className="block rounded-md border border-border px-2.5 py-2 hover:bg-muted/50">
                     <p className="truncate text-[12.5px] font-medium">{project.name}</p>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      {project.documentCount} judgments · {project.citationCount} citations · {project.noteCount} notes
+                      {project.documentCount} judgments, {project.citationCount} citations, {project.noteCount} notes
                     </p>
                   </Link>
                 ))
@@ -303,7 +300,7 @@ export function DashboardPage() {
                       <p className="truncate text-[13px] font-medium">{doc.title}</p>
                       <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                         {doc.court ?? 'Court not recorded'}
-                        {doc.decisionDate ? ` · ${formatDate(doc.decisionDate)}` : ''} · {doc.pageCount} pages
+                        {doc.decisionDate ? `, ${formatDate(doc.decisionDate)}` : ''}, {doc.pageCount} pages
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -348,7 +345,7 @@ export function DashboardPage() {
       <div className="mt-4 flex flex-wrap gap-2">
         <Button variant="outline" size="sm" asChild>
           <Link to="/assistant/new">
-            <Sparkles /> Ask a legal question
+            <MessageSquare /> Ask a legal question
           </Link>
         </Button>
         <Button variant="outline" size="sm" asChild>

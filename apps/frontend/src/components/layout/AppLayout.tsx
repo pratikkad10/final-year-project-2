@@ -10,6 +10,7 @@ import {
   History,
   LayoutDashboard,
   Library,
+  LogOut,
   type LucideIcon,
   MessageSquare,
   Moon,
@@ -20,7 +21,6 @@ import {
   Search,
   Settings,
   Shield,
-  Sparkles,
   StickyNote,
   Sun,
   Tags,
@@ -33,7 +33,7 @@ import {
   ListChecks,
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { cn, initials } from '@/lib/utils';
+import { cn, initials, titleCase } from '@/lib/utils';
 import { useAuth, useIsAdmin } from '@/contexts/auth';
 import { useTheme } from '@/contexts/theme';
 import { Button } from '@/components/ui/button';
@@ -66,7 +66,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Legal Research',
     items: [
-      { label: 'Semantic Search', to: '/search', icon: Search, end: true },
+      { label: 'Smart Search', to: '/search', icon: Search, end: true },
       { label: 'Advanced Search', to: '/search/advanced', icon: Tags },
       { label: 'Research History', to: '/search/history', icon: History },
     ],
@@ -107,7 +107,8 @@ const NAV_GROUPS: NavGroup[] = [
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const isAdmin = useIsAdmin();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
@@ -116,7 +117,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </div>
         <div className="min-w-0">
           <p className="truncate text-[13px] font-semibold leading-tight">Legal Research</p>
-          <p className="truncate text-[10px] uppercase tracking-wider text-muted-foreground">India · Judgments</p>
+          <p className="truncate text-[10px] uppercase tracking-wider text-muted-foreground">India | Judgments</p>
         </div>
       </div>
       <nav className="scrollbar-thin flex-1 overflow-y-auto px-2 py-3" aria-label="Main navigation">
@@ -152,19 +153,24 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           );
         })}
       </nav>
-      <div className="border-t border-border p-3">
-        <div className="flex items-center gap-2 rounded-md bg-muted/60 px-2.5 py-2">
-          <Sparkles className="size-4 text-primary" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[11px] font-medium">Evidence-grounded answers</p>
-            <p className="truncate text-[10px] text-muted-foreground">Citations verified against sources</p>
-          </div>
-        </div>
+      <div className="space-y-2 border-t border-border p-3">
         {user ? (
-          <p className="mt-2 truncate px-1 text-[10px] text-muted-foreground">
+          <p className="truncate px-1 text-[10.5px] text-muted-foreground" title={user.email}>
             Signed in as {user.email}
           </p>
         ) : null}
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full justify-start gap-2 text-muted-foreground hover:border-destructive/40 hover:text-destructive"
+          onClick={() => {
+            onNavigate?.();
+            void logout().then(() => navigate('/auth/login'));
+          }}
+        >
+          <LogOut className="size-4 shrink-0" />
+          <span>Log out</span>
+        </Button>
       </div>
     </div>
   );
@@ -199,7 +205,7 @@ export function AppLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen overflow-x-clip bg-background">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[236px] border-r border-border bg-card lg:block">
         <SidebarContent />
       </aside>
@@ -220,7 +226,7 @@ export function AppLayout() {
         </DialogContent>
       </Dialog>
 
-      <div className="lg:pl-[236px]">
+      <div className="min-w-0 lg:pl-[236px]">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur lg:px-6">
           <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
             <PanelLeft />
@@ -231,7 +237,7 @@ export function AppLayout() {
             <input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search judgments, provisions, phrases…"
+              placeholder="Search judgments, provisions, or phrases"
               className="h-8 w-full rounded-md border border-border bg-card pl-8 pr-3 text-[13px] placeholder:text-muted-foreground focus-visible:border-primary"
               aria-label="Global legal search"
             />
@@ -266,8 +272,8 @@ export function AppLayout() {
               <DropdownMenuContent>
                 <DropdownMenuLabel>
                   {user?.fullName}
-                  <span className="ml-2 rounded bg-muted px-1 text-[10px] font-normal text-muted-foreground">
-                    {user?.role.replace('_', ' ')}
+                  <span className="ml-2 rounded border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    {titleCase(user?.role ?? '')}
                   </span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
@@ -306,7 +312,7 @@ export function AppLayout() {
           </div>
         ) : null}
 
-        <main className="mx-auto w-full max-w-[1440px] px-4 py-5 lg:px-7 lg:py-7">
+        <main className="mx-auto w-full min-w-0 max-w-[1440px] px-4 py-5 lg:px-7 lg:py-7">
           <Outlet />
         </main>
       </div>

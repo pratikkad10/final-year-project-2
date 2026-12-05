@@ -7,6 +7,41 @@ interface Props {
   onCitationClick?: (citation: CitationItem, rank: number) => void;
 }
 
+const UUID_RE = /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g;
+
+/**
+ * Removes any residual chunk/citation identifiers, UUIDs, or empty punctuation
+ * artifacts so answers and summaries always read cleanly.
+ */
+export function cleanAnswerText(content: string): string {
+  return content
+    .replace(/\r\n/g, '\n')
+    .replace(/\[\[(?:(?:chunk|cite)\s*:)?[^\]]*\]\]/gi, '')
+    .replace(/\[\[[^\]]*$/g, '')
+    .replace(/\[(?:chunk|cite)\s*:[^\]]*\]/gi, '')
+    .replace(/\b(?:chunk|passage|source|document)\s*id\s*[:=-]?\s*/gi, '')
+    .replace(UUID_RE, '')
+    .replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(/(\d)[ \t]*[\u2013\u2014][ \t]*(\d)/g, '$1-$2')
+    .replace(/^([ \t]*[-*\u2022\u00b7])[ \t]*[\u2013\u2014-][ \t]+/gm, '$1 ')
+    .replace(/^[ \t]*[-*\u2022\u00b7][ \t]*[\u2013\u2014-]?[ \t]*$/gm, '')
+    .replace(/^[ \t]*[\u2022\u00b7\u25e6\u25aa\u2023\u2014\u2013][ \t]+/gm, '- ')
+    .replace(/[ \t]*[\u2022\u00b7\u25e6\u25aa\u2023][ \t]*/g, ', ')
+    .replace(/([,;:.!?])[ \t]*(?:\u2014|\u2013|--)[ \t]*/g, '$1 ')
+    .replace(/(?:[ \t]*\u2014[ \t]*|[ \t]+(?:\u2013|--)[ \t]+)/g, ', ')
+    .replace(/\u2013/g, '-')
+    .replace(/[ \t]*\u2026[ \t]*(?=$|\n)/g, '.')
+    .replace(/\u2026/g, '...')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+([.,;:!?])/g, '$1')
+    .replace(/,{2,}/g, ',')
+    .replace(/([.;:!?]),/g, '$1')
+    .replace(/^[ \t]*[,;][ \t]+/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\n+##\s*Sources\s*$/i, '')
+    .trim();
+}
+
 function renderInline(text: string, citations: CitationItem[], onCitationClick?: Props['onCitationClick']): ReactNode[] {
   const parts: ReactNode[] = [];
   const pattern = /(\[(\d{1,2})\])|(\*\*([^*]+)\*\*)|(`([^`]+)`)|(\[([^\]]+)\]\((https?:\/\/[^)]+)\))/g;
@@ -62,7 +97,7 @@ function renderInline(text: string, citations: CitationItem[], onCitationClick?:
  * references interactive.
  */
 export function AnswerMarkdown({ content, citations, onCitationClick }: Props) {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const lines = cleanAnswerText(content).split('\n');
   const blocks: ReactNode[] = [];
   let paragraph: string[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;

@@ -11,7 +11,6 @@ import {
   createSession,
   revokeAllSessions,
   revokeRefreshToken,
-  revokeSessionFamily,
   rotateRefreshToken,
   type IssuedSession,
 } from '../../services/token.service';
@@ -249,12 +248,26 @@ export async function verifyEmail(token: string) {
     where: { tokenHash: sha256(token) },
     include: { user: true },
   });
-  if (!record || record.usedAt || record.expiresAt.getTime() < Date.now()) {
+  if (!record || record.expiresAt.getTime() < Date.now()) {
     throw new ValidationError('This verification link is invalid or has expired');
   }
+  if (record.usedAt) {
+    if (record.user.emailVerifiedAt) {
+      return { email: record.user.email, alreadyVerified: true };
+    }
+    throw new ValidationError('This verification link is invalid or has expired');
+  }
+
+  const now = new Date();
   await prisma.$transaction([
-    prisma.emailVerificationToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
-    prisma.user.update({ where: { id: record.userId }, data: { emailVerifiedAt: new Date() } }),
+    prisma.emailVerificationToken.updateMany({
+      where: { userId: record.userId, usedAt: null },
+      data: { usedAt: now },
+    }),
+    prisma.user.update({
+      where: { id: record.userId },
+      data: { emailVerifiedAt: record.user.emailVerifiedAt ?? now },
+    }),
   ]);
   await recordAudit({
     action: 'auth.email_verified',
@@ -262,7 +275,7 @@ export async function verifyEmail(token: string) {
     resourceId: record.userId,
     actorId: record.userId,
   });
-  return { email: record.user.email };
+  return { email: record.user.email, alreadyVerified: false };
 }
 
 export async function resendVerification(userId: string) {
@@ -284,7 +297,10 @@ export async function resendVerification(userId: string) {
       },
     }),
   ]);
-  const delivery = await sendVerificationEmail(user.email, rawToken).catch(() => ({ delivered: false }));
+  const delivery = await sendVerificationEmail(user.email, rawToken).catch((err) => {
+    logger.warn({ err, userId }, 'Verification email could not be sent');
+    return { delivered: false };
+  });
   return {
     alreadyVerified: false,
     delivered: delivery.delivered,
@@ -399,8 +415,4 @@ export async function updateProfile(userId: string, data: { fullName?: string; a
   });
   await recordAudit({ action: 'user.profile_updated', resourceType: 'User', resourceId: userId, actorId: userId });
   return publicUser(user);
-}
-
-export async function sessions(userId: string) {
-  return revokeSessionFamily;
 }

@@ -33,6 +33,11 @@ class AnswerRequest(BaseModel):
     mode: Literal["document", "multi", "library"] = "library"
 
 
+class RewriteQueryRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=2000)
+    conversation: list[ConversationTurn] = []
+
+
 class SummaryRequest(BaseModel):
     document_title: str = Field(min_length=1, max_length=500)
     chunks: list[dict] = Field(min_length=1)

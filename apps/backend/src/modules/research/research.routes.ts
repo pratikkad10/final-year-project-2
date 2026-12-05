@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../utils/http';
 import { validate } from '../../middleware/validate';
-import { authenticate, currentUser } from '../../middleware/auth';
+import { authenticate, currentUser, requireVerified } from '../../middleware/auth';
 import { auditFromRequest } from '../../services/audit.service';
 import {
   addProjectDocuments,
@@ -22,7 +22,7 @@ import {
 } from './research.service';
 
 export const researchRouter = Router();
-researchRouter.use(authenticate);
+researchRouter.use(authenticate, requireVerified);
 
 const projectSchema = z.object({
   name: z.string().trim().min(1).max(200),

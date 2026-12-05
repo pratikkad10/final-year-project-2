@@ -107,7 +107,7 @@ export function TwoFactorCard() {
       await navigator.clipboard.writeText(recoveryCodes.join('\n'));
       notify.success('Recovery codes copied');
     } catch {
-      notify.error('Could not copy automatically — select the codes and copy them manually');
+      notify.error('Could not copy automatically. Select the codes and copy them manually.');
     }
   };
 
@@ -162,7 +162,7 @@ export function TwoFactorCard() {
                 <p className="break-all rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-[11.5px] text-foreground">
                   {setupData.formattedSecret}
                 </p>
-                <p className="break-all">{setupData.issuer} · {user?.email}</p>
+                <p className="break-all">{setupData.issuer} ({user?.email})</p>
               </div>
             </div>
             <Field label="Enter the 6-digit code to confirm" htmlFor="enable-code">
@@ -193,12 +193,12 @@ export function TwoFactorCard() {
         ) : status?.enabled ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
-              <Badge variant="success">
-                <ShieldCheck className="size-3" /> Enabled
+              <Badge variant="success" dot>
+                Enabled
               </Badge>
               <span className="text-muted-foreground">
                 {status.recoveryCodesRemaining} recovery code{status.recoveryCodesRemaining === 1 ? '' : 's'} remaining
-                {status.confirmedAt ? ` · since ${formatDateTime(status.confirmedAt)}` : ''}
+                {status.confirmedAt ? `, active since ${formatDateTime(status.confirmedAt)}` : ''}
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -281,7 +281,7 @@ export function TwoFactorCard() {
         ) : (
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-[12px]">
-              <Badge variant="warning">Not enabled</Badge>
+              <Badge variant="warning" dot>Not enabled</Badge>
               <span className="text-muted-foreground">Your account is protected by one factor only.</span>
             </div>
             <Button size="sm" onClick={() => begin.mutate()} loading={begin.isPending}>
@@ -325,7 +325,7 @@ export function LinkedAccountsCard() {
                   </p>
                 </div>
                 {isConnected ? (
-                  <Badge variant="success">Connected</Badge>
+                  <Badge variant="success" dot>Connected</Badge>
                 ) : (
                   <Button
                     variant="outline"
@@ -344,7 +344,7 @@ export function LinkedAccountsCard() {
           email address.
         </p>
         {!user?.hasPassword ? (
-          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <p className="rounded-md border border-border border-l-[3px] border-l-amber-500 bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground dark:border-zinc-800 dark:border-l-amber-500 dark:bg-zinc-900/70">
             This account signs in with a provider only. Set a password in the Password card to keep a way in if the
             provider is unavailable.
           </p>

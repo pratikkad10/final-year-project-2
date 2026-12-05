@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import time
@@ -16,9 +15,9 @@ from app.core.security import require_internal_key
 from app.ingestion.pdf import extract_pdf
 from app.providers import build_embeddings, provider_status
 from app.providers import build_llm
-from app.rag.answer import generate_answer
-from app.rag.compare import generate_comparison
-from app.rag.summary import generate_summary
+from app.rag.answer import generate_answer, rewrite_query, stream_answer_events
+from app.rag.compare import generate_comparison, stream_comparison_events
+from app.rag.summary import generate_summary, stream_summary_events
 from app.schemas.requests import (
     AnswerRequest,
     ChunkRequest,
@@ -27,6 +26,7 @@ from app.schemas.requests import (
     EmbedRequest,
     MetadataRequest,
     ProviderTestRequest,
+    RewriteQueryRequest,
     SummaryRequest,
 )
 
@@ -148,7 +148,19 @@ async def answer(payload: AnswerRequest) -> dict:
         payload.chunks,
         [turn.model_dump() for turn in payload.conversation],
         settings,
+        mode=payload.mode,
     )
+
+
+@router.post("/rag/rewrite-query")
+async def rewrite_query_endpoint(payload: RewriteQueryRequest) -> dict:
+    settings = get_settings()
+    rewritten = await rewrite_query(
+        payload.question,
+        [turn.model_dump() for turn in payload.conversation],
+        settings,
+    )
+    return {"rewrittenQuery": rewritten}
 
 
 @router.post("/rag/summary")
@@ -167,32 +179,17 @@ async def compare(payload: CompareRequest) -> dict:
     )
 
 
-@router.post("/rag/stream")
-async def stream(payload: AnswerRequest) -> StreamingResponse:
-    settings = get_settings()
-
+def _sse_response(events) -> StreamingResponse:
     async def generator():
         try:
-            result = await generate_answer(
-                payload.question,
-                payload.chunks,
-                [turn.model_dump() for turn in payload.conversation],
-                settings,
-            )
-            answer_text = result.get("answer", "")
-            # The answer is verified end-to-end before being streamed; the client
-            # receives progressive text and a final verified payload.
-            step = 24
-            for index in range(0, len(answer_text), step):
-                yield _sse("token", {"text": answer_text[index : index + step]})
-                await asyncio.sleep(0.004)
-            yield _sse("done", result)
+            async for event_name, event_data in events:
+                yield _sse(event_name, event_data)
         except ServiceError as exc:
             logger.warning("Streaming failed: %s", exc.message)
             yield _sse("error", {"message": exc.message, "code": exc.code})
         except Exception as exc:  # noqa: BLE001 - surface a safe error to the backend
             logger.exception("Unexpected streaming error")
-            yield _sse("error", {"message": "The AI service failed while generating the answer"})
+            yield _sse("error", {"message": "The AI service failed while generating the response"})
 
     return StreamingResponse(
         generator(),
@@ -202,4 +199,36 @@ async def stream(payload: AnswerRequest) -> StreamingResponse:
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
+    )
+
+
+@router.post("/rag/summary/stream")
+async def summary_stream(payload: SummaryRequest) -> StreamingResponse:
+    settings = get_settings()
+    return _sse_response(stream_summary_events(payload.document_title, payload.chunks, settings))
+
+
+@router.post("/rag/compare/stream")
+async def compare_stream(payload: CompareRequest) -> StreamingResponse:
+    settings = get_settings()
+    return _sse_response(
+        stream_comparison_events(
+            [document.model_dump() for document in payload.documents],
+            payload.focus,
+            settings,
+        )
+    )
+
+
+@router.post("/rag/stream")
+async def stream(payload: AnswerRequest) -> StreamingResponse:
+    settings = get_settings()
+    return _sse_response(
+        stream_answer_events(
+            payload.question,
+            payload.chunks,
+            [turn.model_dump() for turn in payload.conversation],
+            settings,
+            mode=payload.mode,
+        )
     )

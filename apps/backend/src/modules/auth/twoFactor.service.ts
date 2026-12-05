@@ -220,6 +220,7 @@ export async function createTwoFactorChallenge(
       userId,
       tokenHash: sha256(token),
       expiresAt,
+      maxAttempts: MAX_CHALLENGE_ATTEMPTS,
       ipAddress: ctx.ip?.slice(0, 100),
       userAgent: ctx.userAgent?.slice(0, 300),
     },

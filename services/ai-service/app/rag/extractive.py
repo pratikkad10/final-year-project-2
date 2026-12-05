@@ -85,7 +85,7 @@ def extractive_answer(question: str, chunks: list[dict]) -> dict:
         page = chunk.get("pageNumber")
         title = chunk.get("documentTitle") or "Untitled judgment"
         quote = re.sub(r"\s+", " ", chunk.get("text") or "")[:900]
-        lines.append(f"**{index}. {title} — page {page}**\n> {quote}\n\n[[chunk:{chunk.get('id')}]]")
+        lines.append(f"**{index}. {title}, page {page}**\n> {quote}\n\n[[chunk:{chunk.get('id')}]]")
     lines.extend(["", "## Sources"])
     for chunk in top:
         paragraph = chunk.get("paragraphNumber")

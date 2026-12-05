@@ -85,7 +85,7 @@ export function UploadPage() {
     <div>
       <PageHeader
         title="Upload judgments"
-        description="PDFs are validated, hashed for duplicate detection, stored privately and queued for extraction, chunking and embedding."
+        description="Add court judgment PDFs to your private library for search, analysis, and citation-verified answers."
         breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Upload Judgment' }]}
         actions={
           <Button variant="outline" size="sm" asChild>
@@ -119,7 +119,7 @@ export function UploadPage() {
                 <UploadCloud className="size-5" />
               </div>
               <p className="mt-3 text-sm font-medium">Drag and drop judgment PDFs</p>
-              <p className="mt-1 text-xs text-muted-foreground">Up to 10 files · PDF only · maximum 50 MB per file</p>
+              <p className="mt-1 text-xs text-muted-foreground">Up to 10 files, PDF only, maximum 50 MB per file</p>
               <Button variant="outline" size="sm" className="mt-3" onClick={() => inputRef.current?.click()}>
                 Browse files
               </Button>
@@ -163,7 +163,7 @@ export function UploadPage() {
                       Clear
                     </Button>
                     <Button size="sm" onClick={() => upload.mutate()} loading={upload.isPending}>
-                      {upload.isPending ? 'Uploading…' : 'Upload and process'}
+                      {upload.isPending ? 'Uploading' : 'Upload and process'}
                     </Button>
                   </div>
                 </div>
@@ -203,7 +203,7 @@ export function UploadPage() {
                           {item.documentId ? (
                             <>
                               {' '}
-                              — already in your library:{' '}
+                              , already in your library:{' '}
                               <Link className="underline" to={`/judgments/${item.documentId}`}>
                                 open
                               </Link>
@@ -219,7 +219,7 @@ export function UploadPage() {
                     <ul className="mt-1 space-y-1">
                       {outcome.failed.map((item) => (
                         <li key={item.fileName}>
-                          {item.fileName} — {safeDetail(item.message) ?? 'this file could not be accepted'}
+                          {item.fileName}: {safeDetail(item.message) ?? 'this file could not be accepted'}
                         </li>
                       ))}
                     </ul>
@@ -240,25 +240,24 @@ export function UploadPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>What happens next</CardTitle>
+              <CardTitle>What you can do with uploaded judgments</CardTitle>
             </CardHeader>
             <CardContent>
               <ol className="space-y-3 text-[12px] text-muted-foreground">
                 {[
-                  ['Validation', 'PDF signature, size and integrity checks.'],
-                  ['Deduplication', 'SHA-256 fingerprint, so the same judgment is never processed twice.'],
-                  ['Private storage', 'Objects stay private; access is only through short-lived signed URLs.'],
-                  ['Extraction', 'Page-accurate text via PyMuPDF with a pdfplumber fallback.'],
-                  ['Chunking', 'Paragraph-aware passages that never cross page boundaries.'],
-                  ['Embeddings', 'Hosted embedding API with dimension validation (1536).'],
-                  ['Indexing', 'pgvector HNSW index plus PostgreSQL full-text search.'],
+                  ['Search across cases', 'Find relevant rulings, sections, and passages across all uploaded PDFs.'],
+                  ['Generate case summaries', 'Get structured summaries covering facts, issues, reasoning, and final orders.'],
+                  [
+                    'Ask questions & check sources',
+                    'Ask questions in plain language and click any citation to open the exact page.',
+                  ],
                 ].map(([title, description], index) => (
                   <li key={title} className="flex gap-2.5">
                     <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
                       {index + 1}
                     </span>
                     <span>
-                      <span className="font-medium text-foreground">{title}</span> — {description}
+                      <span className="font-medium text-foreground">{title}</span>: {description}
                     </span>
                   </li>
                 ))}
@@ -269,16 +268,15 @@ export function UploadPage() {
           <Card>
             <CardContent className="space-y-2">
               <p className="flex items-center gap-1.5 text-[12px] font-medium">
-                <ShieldCheck className="size-4 text-emerald-600" /> Your documents stay private
+                <ShieldCheck className="size-4 text-emerald-600" /> Private to your workspace
               </p>
               <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-                Judgments are scoped to your account. Retrieval always filters by ownership before evidence reaches an
-                AI provider, and only the retrieved excerpts are sent.
+                Uploaded judgments stay private to your account and are organised into page-numbered sections for quick review.
               </p>
               <div className="flex flex-wrap gap-1.5 pt-1">
-                <Badge variant="outline">Scanned PDFs need OCR</Badge>
-                <Badge variant="outline">Duplicate detection</Badge>
-                <Badge variant="outline">Retry supported</Badge>
+                <Badge variant="outline">Private library</Badge>
+                <Badge variant="outline">Duplicate protection</Badge>
+                <Badge variant="outline">Searchable PDFs work best</Badge>
               </div>
             </CardContent>
           </Card>

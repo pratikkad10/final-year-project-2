@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle,
   ArrowLeft,
   ArrowUp,
   BookOpen,
@@ -16,12 +15,12 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { notify } from '@/lib/notify';
+import { notify, quantity } from '@/lib/notify';
 import { api, streamApi } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { formatDateTime, relativeTime } from '@/lib/utils';
 import type { ChatMessageItem, ChatSessionDetail, ChatSessionSummary, CitationItem, DocumentDetail } from '@/types/api';
-import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader, Skeleton, Spinner } from '@/components/ui/card';
+import { Alert, Button, Card, CardContent, EmptyState, PageHeader, Skeleton, Spinner } from '@/components/ui/card';
 import { Input, Textarea } from '@/components/ui/input';
 import {
   ConfirmDialog,
@@ -35,14 +34,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/overlays';
 import { DocumentPicker } from '@/components/DocumentPicker';
-import { AnswerMarkdown } from '@/components/AnswerMarkdown';
+import { AnswerMarkdown, cleanAnswerText } from '@/components/AnswerMarkdown';
 import { CitationList, openCitation } from '@/components/CitationList';
 
 interface StreamingMeta {
   retrievalNotes?: string[];
   insufficientEvidence?: boolean;
-  provider?: string | null;
-  model?: string | null;
   evidenceQuality?: string | null;
 }
 
@@ -84,7 +81,7 @@ export function AssistantPage() {
     <div>
       <PageHeader
         title="AI assistant"
-        description="Ask questions grounded in your own judgments. Every citation is verified against the stored passage before it is shown."
+        description="Ask questions about your judgments. Every citation links directly to the verified page in your library."
         breadcrumbs={[{ label: 'AI Assistant' }, { label: 'Chat History' }]}
         actions={
           <Button size="sm" onClick={() => navigate('/assistant/new')}>
@@ -118,9 +115,9 @@ export function AssistantPage() {
                 <p className="truncate text-[13px] font-medium">{session.title}</p>
                 <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">{session.lastMessage ?? 'No messages yet'}</p>
                 <p className="mt-1.5 flex flex-wrap gap-x-2 text-[10.5px] text-muted-foreground">
-                  <span>{session.messageCount} messages</span>
-                  <span>· {session.documentCount || 'Library-wide'} judgments</span>
-                  <span>· {relativeTime(session.updatedAt)}</span>
+                  <span>{quantity(session.messageCount, 'message')}</span>
+                  <span>| {session.documentCount ? quantity(session.documentCount, 'judgment') : 'All judgments'}</span>
+                  <span>| {relativeTime(session.updatedAt)}</span>
                 </p>
               </button>
               <DropdownMenu>
@@ -210,7 +207,7 @@ export function NewConversationPage() {
     <div>
       <PageHeader
         title="New conversation"
-        description="Choose the judgments the assistant may search. Leave empty to search your whole processed library."
+        description="Choose which judgments to include, or leave empty to search your entire library."
         breadcrumbs={[{ label: 'AI Assistant', href: '/assistant' }, { label: 'New Conversation' }]}
         actions={
           <Button variant="outline" size="sm" asChild>
@@ -241,14 +238,14 @@ export function NewConversationPage() {
               />
             </div>
             <div>
-              <p className="mb-2 text-[13px] font-medium">Judgments in scope</p>
+              <p className="mb-2 text-[13px] font-medium">Selected judgments</p>
               <DocumentPicker selected={selected} onChange={setSelected} max={50} />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
               <p className="text-[11.5px] text-muted-foreground">
                 {selected.length === 0
-                  ? 'No judgment selected — questions will search your entire library.'
-                  : `${selected.length} judgment(s) selected.`}
+                  ? 'No judgment selected. Questions will search your entire library.'
+                  : `${quantity(selected.length, 'judgment')} selected.`}
               </p>
               <Button onClick={() => create.mutate()} loading={create.isPending}>
                 <Plus /> Start conversation
@@ -261,12 +258,11 @@ export function NewConversationPage() {
           <Card>
             <CardContent className="space-y-2 text-[12px] text-muted-foreground">
               <p className="flex items-center gap-1.5 font-medium text-foreground">
-                <ShieldCheck className="size-4 text-emerald-600" /> How answers are built
+                <ShieldCheck className="size-4 text-emerald-600" /> Verified legal research
               </p>
-              <p>Your question is embedded and matched against passages you own using hybrid retrieval.</p>
-              <p>Only the retrieved excerpts are sent to the language model, never your whole library.</p>
-              <p>The model must cite passage IDs. The backend then confirms each ID exists, belongs to you and was retrieved for this question.</p>
-              <p>If nothing supports an answer, the assistant says so instead of guessing.</p>
+              <p>Ask clear legal questions about holdings, reasoning, facts, issues, or final orders.</p>
+              <p>Every answer stays grounded in the judgments you select and links directly to the source page.</p>
+              <p>Switch between a single judgment, multiple cases, or your entire library at any time.</p>
             </CardContent>
           </Card>
           <Card>
@@ -331,7 +327,7 @@ export function ChatPage() {
   const updateDocuments = useMutation({
     mutationFn: () => api(`/chat/sessions/${id}`, { method: 'PATCH', json: { documentIds: selectedDocs } }),
     onSuccess: () => {
-      notify.success('Conversation scope updated');
+      notify.success('Selected judgments updated');
       setDocumentsOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['chat', 'session', id] });
     },
@@ -365,7 +361,7 @@ export function ChatPage() {
     setMessages((current) =>
       current.map((message) =>
         message.status === 'STREAMING'
-          ? { ...message, status: 'FAILED', error: 'Generation stopped. The partial answer may still be saved on the server.' }
+          ? { ...message, status: 'FAILED', error: 'Stopped before the answer finished.' }
           : message,
       ),
     );
@@ -394,8 +390,6 @@ export function ChatPage() {
                     content: String(data.content ?? message.content),
                     status: 'COMPLETE',
                     citations: (data.citations as CitationItem[]) ?? [],
-                    provider: data.provider ? String(data.provider) : message.provider,
-                    model: data.model ? String(data.model) : message.model,
                     retrievalNotes: (data.retrieval as { notes?: string[] } | undefined)?.notes,
                     insufficientEvidence: Boolean(data.insufficientEvidence),
                     evidenceQuality: data.evidenceQuality ? String(data.evidenceQuality) : undefined,
@@ -404,6 +398,7 @@ export function ChatPage() {
             ),
           );
           void queryClient.invalidateQueries({ queryKey: ['chat', 'sessions'] });
+          void queryClient.invalidateQueries({ queryKey: ['chat', 'session', id] });
         },
         onError: (message) => {
           setMessages((current) =>
@@ -431,8 +426,6 @@ export function ChatPage() {
         role: 'USER',
         content: question,
         status: 'COMPLETE',
-        provider: null,
-        model: null,
         latencyMs: null,
         error: null,
         createdAt: now,
@@ -443,8 +436,6 @@ export function ChatPage() {
         role: 'ASSISTANT',
         content: '',
         status: 'STREAMING',
-        provider: null,
-        model: null,
         latencyMs: null,
         error: null,
         createdAt: now,
@@ -464,8 +455,6 @@ export function ChatPage() {
         role: 'ASSISTANT',
         content: '',
         status: 'STREAMING',
-        provider: null,
-        model: null,
         latencyMs: null,
         error: null,
         createdAt: new Date().toISOString(),
@@ -501,7 +490,7 @@ export function ChatPage() {
 
   const scopeLabel =
     session.documents.length === 0
-      ? 'Entire processed library'
+      ? 'All judgments in your library'
       : session.documents.length === 1
         ? session.documents[0]?.title
         : `${session.documents.length} selected judgments`;
@@ -524,12 +513,12 @@ export function ChatPage() {
             </Button>
           </h1>
           <p className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-            <BookOpen className="size-3.5" /> {scopeLabel} · {session.messages.length} messages
+            <BookOpen className="size-3.5" /> {scopeLabel} ({quantity(session.messages.length, 'message')})
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setDocumentsOpen(true)}>
-            <Settings2 /> Judgments in scope
+            <Settings2 /> Selected judgments
           </Button>
           <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteOpen(true)}>
             <Trash2 /> Delete
@@ -541,7 +530,7 @@ export function ChatPage() {
         {messages.length === 0 ? (
           <EmptyState
             title="Ask your first question"
-            description="Answers are limited to the judgments in scope and cite the exact page of each supporting passage."
+            description="Answers draw only from your selected judgments and link directly to the supporting page."
             icon={<MessageSquare className="size-5" />}
           />
         ) : (
@@ -553,13 +542,11 @@ export function ChatPage() {
                 </div>
               ) : (
                 <div className="w-full max-w-3xl">
-                  <div className="mb-1 flex items-center gap-2 text-[10.5px] text-muted-foreground">
-                    <span className="font-medium uppercase tracking-wide">Assistant</span>
-                    {message.provider ? <Badge variant="outline">{message.provider}</Badge> : null}
-                    {message.model && message.model !== 'none' ? <span className="truncate">{message.model}</span> : null}
+                  <div className="mb-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <span className="font-medium text-foreground/80">Assistant</span>
                     {message.status === 'STREAMING' ? (
                       <span className="flex items-center gap-1">
-                        <Spinner className="size-3" /> generating
+                        <Spinner className="size-3" /> Drafting response
                       </span>
                     ) : null}
                     {message.createdAt ? <span>{formatDateTime(message.createdAt)}</span> : null}
@@ -567,7 +554,7 @@ export function ChatPage() {
 
                   {message.status === 'FAILED' ? (
                     <Alert variant="danger" title="The assistant could not complete this answer">
-                      {message.error ?? 'Generation failed.'}
+                      {message.error ?? 'Could not complete this answer.'}
                       <div className="mt-2">
                         <Button variant="outline" size="sm" onClick={() => void retry(message)} disabled={streaming}>
                           <RotateCcw /> Retry
@@ -576,38 +563,24 @@ export function ChatPage() {
                     </Alert>
                   ) : message.content ? (
                     <AnswerMarkdown
-                      content={message.status === 'STREAMING' ? message.content.replace(/\[\[chunk:[^\]]+\]\]/g, '') : message.content}
+                      content={message.status === 'STREAMING' ? cleanAnswerText(message.content) : message.content}
                       citations={message.citations}
                       onCitationClick={(citation) => openCitation(navigate, citation)}
                     />
                   ) : (
                     <div className="flex items-center gap-2 py-2 text-[12px] text-muted-foreground">
-                      <Spinner /> Retrieving evidence and preparing an answer…
+                      <Spinner /> Reviewing your judgments to prepare an answer
                     </div>
                   )}
 
                   {message.status === 'COMPLETE' ? (
                     <>
-                      {message.insufficientEvidence ? (
-                        <div className="mt-2">
-                          <Alert variant="warning" title="Insufficient evidence">
-                            No verified passage supported a reliable answer, so none was presented as fact.
-                          </Alert>
-                        </div>
-                      ) : null}
                       <CitationList citations={message.citations} />
-                      {message.retrievalNotes?.length ? (
-                        <div className="mt-2 space-y-1">
-                          {message.retrievalNotes.map((note) => (
-                            <p key={note} className="flex items-start gap-1.5 text-[10.5px] text-muted-foreground">
-                              <AlertTriangle className="mt-0.5 size-3 shrink-0" /> {note}
-                            </p>
-                          ))}
-                        </div>
-                      ) : null}
-                      <div className="mt-2 flex items-center gap-2 text-[10px] text-muted-foreground">
-                        <ShieldCheck className="size-3" /> Answer grounded in {message.citations.length} verified source
-                        {message.citations.length === 1 ? '' : 's'}. Verify before relying on it.
+                      <div className="mt-2 flex items-center gap-2 text-[10.5px] text-muted-foreground">
+                        <ShieldCheck className="size-3" />{' '}
+                        {message.citations.length > 0
+                          ? `Supported by ${quantity(message.citations.length, 'verified source')}. Verify before relying on it.`
+                          : 'Generated from your selected judgments. Verify against the original pages before relying on it.'}
                       </div>
                     </>
                   ) : null}
@@ -630,14 +603,14 @@ export function ChatPage() {
               void send();
             }
           }}
-          placeholder="Ask a question about the judgments in scope…"
+          placeholder="Ask a question about the selected judgments"
           rows={2}
           disabled={streaming}
           className="min-h-[52px] resize-none border-0 shadow-none focus-visible:border-0"
           aria-label="Question"
         />
         <div className="mt-1 flex items-center justify-between gap-2">
-          <p className="text-[10.5px] text-muted-foreground">Enter to send · Shift+Enter for a new line · Answers are not legal advice.</p>
+          <p className="text-[10.5px] text-muted-foreground">Enter to send, Shift+Enter for a new line. For research use only, not legal advice.</p>
           <div className="flex gap-1.5">
             {streaming ? (
               <Button variant="outline" size="sm" onClick={stop}>
@@ -654,8 +627,8 @@ export function ChatPage() {
       <Dialog open={documentsOpen} onOpenChange={setDocumentsOpen}>
         <DialogContent>
           <DialogHeader
-            title="Judgments in scope"
-            description="Retrieval is restricted to these judgments. Leave empty to search your entire processed library."
+            title="Selected judgments"
+            description="Limit this conversation to specific judgments, or leave empty to include all judgments in your library."
           />
           <DocumentPicker selected={selectedDocs} onChange={setSelectedDocs} max={50} />
           <DialogFooter>
@@ -663,7 +636,7 @@ export function ChatPage() {
               Cancel
             </Button>
             <Button onClick={() => updateDocuments.mutate()} loading={updateDocuments.isPending}>
-              Save scope
+              Save selection
             </Button>
           </DialogFooter>
         </DialogContent>

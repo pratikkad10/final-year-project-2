@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { prisma } from '../../config/prisma';
 import { asyncHandler } from '../../utils/http';
 import { validate } from '../../middleware/validate';
-import { authenticate, currentUser } from '../../middleware/auth';
+import { authenticate, currentUser, requireVerified } from '../../middleware/auth';
 import { aiLimiter } from '../../middleware/rateLimit';
 import { getOwnedSession, createSession, deleteSession, getSessionDetail, listSessions, runChatTurn, updateSession, validateQuestion } from './chat.service';
 import { auditFromRequest } from '../../services/audit.service';
 
 export const chatRouter = Router();
-chatRouter.use(authenticate);
+chatRouter.use(authenticate, requireVerified);
 
 const createSessionSchema = z.object({
   title: z.string().trim().max(200).optional(),
@@ -135,9 +135,6 @@ chatRouter.post(
         content: result.content,
         citations: result.citations,
         insufficientEvidence: result.insufficientEvidence,
-        provider: result.provider,
-        model: result.model,
-        usage: result.usage,
         retrieval: result.retrieval,
         rejectedCitationCount: result.rejectedCitationCount,
       });
@@ -188,9 +185,6 @@ chatRouter.post(
         content: result.content,
         citations: result.citations,
         insufficientEvidence: result.insufficientEvidence,
-        provider: result.provider,
-        model: result.model,
-        usage: result.usage,
         retrieval: result.retrieval,
         retry: true,
       });

@@ -7,6 +7,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../../utils/error
 import { getObjectBuffer, presignedGetUrl, putObject, removeObject } from '../../services/storage.service';
 import { cancelProcessing, enqueueProcessing } from '../../services/queue.service';
 import { notify } from '../../services/notification.service';
+import { normalizeStoredSummary } from '../../services/citation.service';
 import type { ListDocumentsInput } from './documents.schema';
 
 const DOCUMENT_INCLUDE = {
@@ -29,7 +30,7 @@ export function serializeDocument(doc: DocumentWithRelations) {
     pageCount: doc.pageCount,
     status: doc.status,
     processingError: doc.processingError,
-    summary: doc.summary,
+    summary: normalizeStoredSummary(doc.summary),
     keyIssues: doc.keyIssues,
     decision: doc.decision,
     uploadedAt: doc.uploadedAt,
@@ -48,7 +49,6 @@ export function serializeDocument(doc: DocumentWithRelations) {
           acts: doc.metadata.acts,
           sections: doc.metadata.sections,
           keywords: doc.metadata.keywords,
-          extractionProvider: doc.metadata.extractionProvider,
           extractedAt: doc.metadata.extractedAt,
         }
       : null,

@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { prisma } from '../../config/prisma';
 import { asyncHandler } from '../../utils/http';
 import { validate } from '../../middleware/validate';
-import { authenticate, can, currentUser } from '../../middleware/auth';
+import { authenticate, can, currentUser, requireVerified } from '../../middleware/auth';
 import { auditFromRequest } from '../../services/audit.service';
 import { ConflictError, NotFoundError, ValidationError } from '../../utils/errors';
 
 export const collectionsRouter = Router();
-collectionsRouter.use(authenticate);
+collectionsRouter.use(authenticate, requireVerified);
 
 const collectionBody = z.object({
   name: z.string().trim().min(1).max(120),
@@ -149,7 +149,7 @@ collectionsRouter.delete(
 );
 
 export const tagsRouter = Router();
-tagsRouter.use(authenticate);
+tagsRouter.use(authenticate, requireVerified);
 
 const tagBody = z.object({
   name: z.string().trim().min(1).max(60),

@@ -14,6 +14,7 @@ export interface AuthenticatedUser {
   email: string;
   fullName: string;
   role: Role;
+  emailVerified: boolean;
   sessionId: string;
 }
 

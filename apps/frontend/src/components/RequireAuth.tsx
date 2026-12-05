@@ -9,12 +9,15 @@ export function RequireAuth() {
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Spinner /> Loading your workspace…
+        <Spinner /> Loading your workspace
       </div>
     );
   }
   if (!user) {
     return <Navigate to="/auth/login" replace state={{ from: `${location.pathname}${location.search}` }} />;
+  }
+  if (!user.emailVerified) {
+    return <Navigate to="/auth/verify-pending" replace state={{ from: `${location.pathname}${location.search}` }} />;
   }
   return <Outlet />;
 }

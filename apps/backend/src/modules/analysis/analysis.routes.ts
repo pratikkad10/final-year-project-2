@@ -1,24 +1,30 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { asyncHandler } from '../../utils/http';
+import { asyncHandler, getPagination } from '../../utils/http';
 import { validate } from '../../middleware/validate';
-import { authenticate, currentUser } from '../../middleware/auth';
+import { authenticate, currentUser, requireVerified } from '../../middleware/auth';
 import { aiLimiter } from '../../middleware/rateLimit';
 import { auditFromRequest } from '../../services/audit.service';
 import {
   analysePrecedents,
   analysisOverview,
+  clearComparisons,
   compareDocuments,
+  deleteComparison,
   extractEntities,
   extractTimeline,
   generateSummary,
+  getComparison,
   getEntities,
   getPrecedents,
   getTimeline,
+  listComparisons,
+  streamComparison,
+  streamSummary,
 } from './analysis.service';
 
 export const analysisRouter = Router();
-analysisRouter.use(authenticate);
+analysisRouter.use(authenticate, requireVerified);
 
 const summarySchema = z.object({
   documentId: z.string().uuid(),
@@ -31,6 +37,57 @@ const compareSchema = z.object({
 });
 
 const documentSchema = z.object({ documentId: z.string().uuid() });
+const comparisonIdSchema = z.object({ id: z.string().uuid() });
+
+async function pipeAnalysisSse(
+  req: Request,
+  res: Response,
+  run: (emit: (event: string, data: Record<string, unknown>) => void, signal: AbortSignal) => Promise<void>,
+) {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const controller = new AbortController();
+  let closed = false;
+  req.on('close', () => {
+    closed = true;
+    controller.abort();
+  });
+
+  const emit = (event: string, data: Record<string, unknown>) => {
+    if (!closed) {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    }
+  };
+
+  try {
+    emit('start', {});
+    await run(emit, controller.signal);
+  } catch (err) {
+    if (!controller.signal.aborted) {
+      const message = err instanceof Error ? err.message : 'Analysis streaming failed';
+      emit('error', { message });
+    }
+  } finally {
+    res.end();
+  }
+}
+
+analysisRouter.post(
+  '/summary/stream',
+  aiLimiter,
+  validate(summarySchema),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    await pipeAnalysisSse(req, res, async (emit, signal) => {
+      await streamSummary(user.id, req.body.documentId, req.body.refresh, emit, signal);
+      await auditFromRequest(req, 'analysis.summary_generated', 'Document', req.body.documentId);
+    });
+  }),
+);
 
 analysisRouter.post(
   '/summary',
@@ -53,13 +110,66 @@ analysisRouter.get(
 );
 
 analysisRouter.post(
+  '/compare/stream',
+  aiLimiter,
+  validate(compareSchema),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    await pipeAnalysisSse(req, res, async (emit, signal) => {
+      const result = await streamComparison(user.id, req.body.documentIds, req.body.focus, emit, signal);
+      await auditFromRequest(req, 'analysis.comparison_generated', 'JudgmentComparison', result.id);
+    });
+  }),
+);
+
+analysisRouter.post(
   '/compare',
   aiLimiter,
   validate(compareSchema),
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
     const result = await compareDocuments(user.id, req.body.documentIds, req.body.focus);
-    await auditFromRequest(req, 'analysis.comparison_generated', 'Document', req.body.documentIds.join(','));
+    await auditFromRequest(req, 'analysis.comparison_generated', 'JudgmentComparison', result.id);
+    res.json(result);
+  }),
+);
+
+analysisRouter.get(
+  '/comparisons',
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const pagination = getPagination(req.query as Record<string, unknown>);
+    const query = typeof req.query.query === 'string' ? req.query.query : undefined;
+    res.json(await listComparisons(user.id, { ...pagination, query }));
+  }),
+);
+
+analysisRouter.get(
+  '/comparisons/:id',
+  validate(comparisonIdSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    res.json(await getComparison(user.id, req.params.id));
+  }),
+);
+
+analysisRouter.delete(
+  '/comparisons/:id',
+  validate(comparisonIdSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    await deleteComparison(user.id, req.params.id);
+    await auditFromRequest(req, 'analysis.comparison_deleted', 'JudgmentComparison', req.params.id);
+    res.status(204).end();
+  }),
+);
+
+analysisRouter.delete(
+  '/comparisons',
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const result = await clearComparisons(user.id);
+    await auditFromRequest(req, 'analysis.comparisons_cleared', 'JudgmentComparison');
     res.json(result);
   }),
 );

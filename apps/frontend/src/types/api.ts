@@ -41,7 +41,6 @@ export interface DocumentMetadata {
   acts: string[];
   sections: string[];
   keywords: string[];
-  extractionProvider: string | null;
   extractedAt: string;
 }
 
@@ -136,8 +135,6 @@ export interface ChatMessageItem {
   role: 'USER' | 'ASSISTANT' | 'SYSTEM';
   content: string;
   status: 'PENDING' | 'STREAMING' | 'COMPLETE' | 'FAILED';
-  provider: string | null;
-  model: string | null;
   latencyMs: number | null;
   error: string | null;
   createdAt: string;
@@ -176,6 +173,7 @@ export interface SearchResult {
   score: number;
   denseRank: number | null;
   keywordRank: number | null;
+  phraseRank?: number | null;
   pageCount: number | null;
 }
 
@@ -210,7 +208,7 @@ export interface DashboardData {
   };
   research: { queries: number; chatQuestions: number; total: number };
   storage: { bytesUsed: number; documents: number };
-  usage: { tokensUsed: number; tokenLimit: number; calls: number };
+  usage: { calls: number };
   recentDocuments: Array<{
     id: string;
     title: string;
@@ -239,12 +237,9 @@ export interface DashboardData {
   processingActivity: Array<{ date: string; uploaded: number; processed: number; failed: number }>;
   ai: {
     available: boolean;
-    providers: {
-      llm: { provider: string; model: string | null; configured: boolean; devProvider: boolean };
-      embedding: { provider: string; model: string | null; configured: boolean; dimensions: number; devProvider: boolean };
-      reranker: { provider: string; configured: boolean };
-      notes: string[];
-    } | null;
+    assistantReady: boolean;
+    searchReady: boolean;
+    demoMode: boolean;
   };
   queue: { ok: boolean; waiting: number; active: number; failed: number };
   unreadNotifications: number;
@@ -265,9 +260,56 @@ export interface SummaryPayload {
 export interface SummaryResponse extends SummaryPayload {
   citations: CitationItem[];
   insufficientEvidence: boolean;
-  provider: string;
-  model: string;
   generatedAt: string;
+}
+
+export interface ComparisonCaseEntry {
+  documentId: string;
+  title: string;
+  facts: string;
+  legalIssues: string[];
+  arguments: string;
+  reasoning: string;
+  provisions: string[];
+  decision: string;
+}
+
+export interface ComparisonPayload {
+  cases: ComparisonCaseEntry[];
+  similarities: string[];
+  differences: string[];
+  conflicts: string[];
+  conclusion: string;
+}
+
+export interface ComparisonResponse {
+  id?: string;
+  title?: string;
+  focus?: string | null;
+  documentIds?: string[];
+  documentTitles?: string[];
+  availableDocumentIds?: string[];
+  comparison: ComparisonPayload;
+  citations: CitationItem[];
+  insufficientEvidence: boolean;
+  generatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ComparisonHistoryItem {
+  id: string;
+  title: string;
+  focus: string | null;
+  documentIds: string[];
+  documentTitles: string[];
+  caseCount: number;
+  similarityCount: number;
+  differenceCount: number;
+  conflictCount: number;
+  citationCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ProjectSummary {
@@ -340,6 +382,5 @@ export interface AdminStats {
   documents: { total: number; byStatus: Record<string, number>; chunks: number; bytesUsed: number };
   jobs: { total: number; byStatus: Record<string, number> };
   research: { searches: number; chatQuestions: number };
-  ai: { totalTokens: number };
   storage: { totalObjects: number; totalBytes: number } | null;
 }

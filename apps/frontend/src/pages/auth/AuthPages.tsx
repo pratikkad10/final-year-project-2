@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { AlertCircle, ArrowRight, CheckCircle2, Loader2, Scale, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, Loader2, LogOut, MailCheck, RefreshCw, Scale, ShieldCheck } from 'lucide-react';
 import { notify } from '@/lib/notify';
 import { api, refreshSession } from '@/lib/api';
 import { errorText, safeDetail } from '@/lib/errors';
@@ -34,7 +34,7 @@ function AuthShell({
           </div>
           <div>
             <p className="text-sm font-semibold">Legal Research Assistant</p>
-            <p className="text-[11px] text-zinc-400">Indian court judgments · Evidence-grounded AI</p>
+            <p className="text-[11px] text-zinc-400">Indian court judgments | Verified citations</p>
           </div>
         </div>
         <div className="max-w-md">
@@ -42,14 +42,14 @@ function AuthShell({
             Research Indian judgments with answers you can verify.
           </h2>
           <p className="mt-3 text-[13px] leading-relaxed text-zinc-400">
-            Upload judgments, search across them using hybrid semantic and keyword retrieval, and ask questions that
-            cite exact pages. Every citation is re-checked against the stored source before it reaches you.
+            Upload judgments, search across them in plain language or by keyword, and ask questions that cite exact
+            pages. Every citation is verified against the stored source before it reaches you.
           </p>
           <ul className="mt-6 space-y-3 text-[12.5px] text-zinc-300">
             {[
-              'Paragraph-aware retrieval with page-accurate citations',
+              'Relevant passages with page-accurate citations',
               'Structured summaries, comparisons, entities and timelines',
-              'Private document storage with signed, expiring access',
+              'Private, account-scoped judgment library',
               'Research projects, saved citations and exportable reports',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
@@ -85,8 +85,8 @@ function AuthShell({
 function FormError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <div className="mb-4 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
-      <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+    <div className="mb-4 flex items-start gap-2 rounded-md border border-border border-l-[3px] border-l-red-500 bg-muted/40 px-3 py-2 text-[12px] text-foreground dark:border-zinc-800 dark:border-l-red-500 dark:bg-zinc-900/70">
+      <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-red-600 dark:text-red-400" />
       <span>{message}</span>
     </div>
   );
@@ -147,6 +147,10 @@ export function LoginPage() {
         });
         return;
       }
+      if (!outcome.user.emailVerified) {
+        navigate('/auth/verify-pending', { replace: true, state: { from } });
+        return;
+      }
       navigate(from, { replace: true });
     } catch (err) {
       setError(errorText(err, 'Unable to sign in right now. Please try again.'));
@@ -189,10 +193,10 @@ export function LoginPage() {
       {import.meta.env.DEV ? (
         <div className="mt-5 rounded-md border border-dashed border-border bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground">
           <p className="mb-1 font-medium text-foreground">Development accounts (seeded)</p>
-          <p>demo@legalresearch.local · Demo@12345</p>
-          <p>researcher@legalresearch.local · Researcher@12345</p>
-          <p>admin@legalresearch.local · Admin@12345</p>
-          <p>superadmin@legalresearch.local · SuperAdmin@12345</p>
+          <p>demo@legalresearch.local / Demo@12345</p>
+          <p>researcher@legalresearch.local / Researcher@12345</p>
+          <p>admin@legalresearch.local / Admin@12345</p>
+          <p>superadmin@legalresearch.local / SuperAdmin@12345</p>
         </div>
       ) : null}
     </AuthShell>
@@ -219,8 +223,6 @@ export function RegisterPage() {
   const { register: registerUser } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
-  const [devToken, setDevToken] = useState<string | null>(null);
-  const [created, setCreated] = useState(false);
   const {
     register,
     handleSubmit,
@@ -235,39 +237,19 @@ export function RegisterPage() {
         email: values.email,
         password: values.password,
       });
-      setCreated(true);
-      setDevToken(result.devVerificationToken ?? null);
-      notify.success('Account created');
+      notify.success('Account created. Verify your email to access the dashboard.');
+      navigate('/auth/verify-pending', {
+        replace: true,
+        state: {
+          justRegistered: true,
+          emailDelivered: result.verificationEmailDelivered,
+          devVerificationToken: result.devVerificationToken,
+        },
+      });
     } catch (err) {
       setError(errorText(err, 'Unable to create the account right now. Please try again.'));
     }
   });
-
-  if (created) {
-    return (
-      <AuthShell title="Account created" subtitle="Your workspace is ready.">
-        <Alert variant="success" title="Welcome to Legal Research Assistant">
-          A verification email has been sent. You can start uploading judgments now; verifying your email is
-          recommended before you rely on exports.
-        </Alert>
-        {devToken ? (
-          <Alert variant="warning" title="Development mode">
-            SMTP is not configured, so the verification link is shown here:{' '}
-            <Link className="underline" to={`/auth/verify-email?token=${encodeURIComponent(devToken)}`}>
-              verify this email address
-            </Link>
-            .
-          </Alert>
-        ) : null}
-        <Button className="mt-5 w-full" onClick={() => navigate('/')}>
-          Continue to dashboard <ArrowRight />
-        </Button>
-        <p className="mt-4 text-center text-[12px] text-muted-foreground">
-          Tip: enable two-factor authentication from Settings → Security once you are inside.
-        </p>
-      </AuthShell>
-    );
-  }
 
   return (
     <AuthShell
@@ -344,9 +326,12 @@ export function TwoFactorPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await verifyTwoFactor(challengeToken, code);
+      const signedInUser = await verifyTwoFactor(challengeToken, code);
       notify.success('Signed in');
-      navigate(from, { replace: true });
+      navigate(signedInUser.emailVerified ? from : '/auth/verify-pending', {
+        replace: true,
+        ...(signedInUser.emailVerified ? {} : { state: { from } }),
+      });
     } catch (err) {
       setError(errorText(err, 'Verification failed. Please try again.'));
     } finally {
@@ -438,7 +423,7 @@ export function OAuthCallbackPage() {
       try {
         const profile = await api<User>('/auth/me');
         setUser(profile);
-        navigate('/', { replace: true });
+        navigate(profile.emailVerified ? '/' : '/auth/verify-pending', { replace: true });
       } catch (err) {
         setError(errorText(err, 'Could not load your profile. Please sign in again.'));
       }
@@ -458,7 +443,7 @@ export function OAuthCallbackPage() {
         </div>
       ) : (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Signing you in…
+          <Loader2 className="size-4 animate-spin" /> Signing you in
         </div>
       )}
     </AuthShell>
@@ -593,10 +578,177 @@ export function ResetPasswordPage() {
   );
 }
 
+export function VerifyPendingPage() {
+  const { user, loading, refreshUser, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const state = (location.state ?? {}) as {
+    from?: string;
+    justRegistered?: boolean;
+    emailDelivered?: boolean;
+    devVerificationToken?: string;
+  };
+  const from = state.from && !state.from.startsWith('/auth') ? state.from : '/';
+
+  const [sending, setSending] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [sentNotice, setSentNotice] = useState<string | null>(
+    state.justRegistered && state.emailDelivered ? 'A verification email has been sent to your inbox.' : null,
+  );
+  const [sendError, setSendError] = useState<string | null>(
+    state.justRegistered && state.emailDelivered === false && !state.devVerificationToken
+      ? 'We could not send the verification email automatically. Click Resend verification email to try again.'
+      : null,
+  );
+  const [devToken, setDevToken] = useState<string | null>(state.devVerificationToken ?? null);
+  const lastCheckRef = useRef(0);
+
+  useEffect(() => {
+    if (!user || user.emailVerified) return;
+    const syncIfFocused = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastCheckRef.current < 2500) return;
+      lastCheckRef.current = now;
+      void refreshUser();
+    };
+    window.addEventListener('focus', syncIfFocused);
+    document.addEventListener('visibilitychange', syncIfFocused);
+    return () => {
+      window.removeEventListener('focus', syncIfFocused);
+      document.removeEventListener('visibilitychange', syncIfFocused);
+    };
+  }, [user, refreshUser]);
+
+  if (loading) {
+    return (
+      <AuthShell title="Checking verification" subtitle="Confirming your account status.">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" /> Loading account status
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/auth/login" replace />;
+  }
+
+  if (user.emailVerified) {
+    return <Navigate to={from} replace />;
+  }
+
+  const resend = async () => {
+    setSending(true);
+    setSendError(null);
+    try {
+      const res = await api<{ alreadyVerified: boolean; delivered: boolean; devToken?: string }>(
+        '/auth/resend-verification',
+        { method: 'POST' },
+      );
+      if (res.alreadyVerified) {
+        await refreshUser();
+        notify.success('Your email is already verified');
+        navigate(from, { replace: true });
+        return;
+      }
+      setDevToken(res.devToken ?? null);
+      if (res.delivered) {
+        setSentNotice(`A fresh verification link was sent to ${user.email}. Check your inbox and spam folder.`);
+        notify.success('Verification email sent');
+      } else if (res.devToken) {
+        setSentNotice('SMTP is disabled in development. Use the direct verification link below.');
+      } else {
+        setSentNotice(null);
+        setSendError('Verification email could not be delivered right now. Check SMTP configuration or try again shortly.');
+      }
+    } catch (err) {
+      setSendError(errorText(err, 'Could not send verification email right now. Please try again.'));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const checkVerified = async () => {
+    setChecking(true);
+    try {
+      await refreshUser();
+      const profile = await api<User>('/auth/me').catch(() => null);
+      if (profile?.emailVerified) {
+        notify.success('Email verified');
+        navigate(from, { replace: true });
+      } else {
+        notify.info('Email not verified yet', {
+          description: `Open the verification link sent to ${user.email} first.`,
+        });
+      }
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <AuthShell
+      title="Verify your email address"
+      subtitle="Verify your account first to access your dashboard and judgment workspace."
+      footer={
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5 text-primary hover:underline"
+          onClick={() => void logout().then(() => navigate('/auth/login', { replace: true }))}
+        >
+          <LogOut className="size-3.5" /> Sign out and use another account
+        </button>
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex items-start gap-2.5 rounded-md border border-border bg-muted/40 p-3 text-[12.5px]">
+          <MailCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+          <div className="min-w-0">
+            <p className="font-medium text-foreground">Verification required for</p>
+            <p className="truncate text-muted-foreground">{user.email}</p>
+          </div>
+        </div>
+
+        {sendError ? (
+          <Alert variant="warning" title="Email delivery issue">
+            {sendError}
+          </Alert>
+        ) : sentNotice ? (
+          <Alert variant="success" title="Check your inbox">
+            {sentNotice}
+          </Alert>
+        ) : (
+          <Alert variant="info" title="Confirm your email to unlock your workspace">
+            Open the verification link sent to your email address. Dashboard, uploads, search, and analysis stay locked until verification completes.
+          </Alert>
+        )}
+
+        {devToken ? (
+          <Alert variant="warning" title="Development verification link">
+            <Link className="underline" to={`/auth/verify-email?token=${encodeURIComponent(devToken)}`}>
+              Verify {user.email} now
+            </Link>
+          </Alert>
+        ) : null}
+
+        <div className="space-y-2.5 pt-1">
+          <Button className="w-full" onClick={() => void checkVerified()} loading={checking}>
+            <CheckCircle2 /> I've verified my email
+          </Button>
+          <Button variant="outline" className="w-full" onClick={() => void resend()} loading={sending}>
+            <RefreshCw /> Resend verification email
+          </Button>
+        </div>
+      </div>
+    </AuthShell>
+  );
+}
+
 export function VerifyEmailPage() {
   const [params] = useSearchParams();
   const token = params.get('token') ?? '';
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [state, setState] = useState<'loading' | 'success' | 'error'>('loading');
   const [message, setMessage] = useState('');
   const called = useRef(false);
@@ -621,19 +773,25 @@ export function VerifyEmailPage() {
       });
   }, [token, refreshUser]);
 
+  if (!token && user && !user.emailVerified) {
+    return <Navigate to="/auth/verify-pending" replace />;
+  }
+
   return (
     <AuthShell title="Email verification" subtitle="Confirming your address.">
       {state === 'loading' ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Verifying…
+          <Loader2 className="size-4 animate-spin" /> Verifying your email address
         </div>
       ) : state === 'success' ? (
         <div className="space-y-4">
           <Alert variant="success" title="Email verified">
-            {message} has been verified. You can close this page.
+            {message} has been verified. Your workspace and dashboard are now unlocked.
           </Alert>
           <Button asChild className="w-full">
-            <Link to="/">Go to dashboard</Link>
+            <Link to={user ? '/' : '/auth/login'}>
+              {user ? 'Continue to dashboard' : 'Sign in to dashboard'} <ArrowRight />
+            </Link>
           </Button>
         </div>
       ) : (
@@ -642,7 +800,9 @@ export function VerifyEmailPage() {
             {message}
           </Alert>
           <Button asChild variant="outline" className="w-full">
-            <Link to="/settings">Resend verification email</Link>
+            <Link to={user ? '/auth/verify-pending' : '/auth/login'}>
+              {user ? 'Request a new verification link' : 'Back to sign in'}
+            </Link>
           </Button>
         </div>
       )}

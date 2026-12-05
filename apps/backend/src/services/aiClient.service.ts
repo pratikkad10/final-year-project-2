@@ -153,6 +153,17 @@ export const aiClient = {
     return aiRequest<AnswerResult>('/internal/rag/answer', { body: payload, timeoutMs: 180000 });
   },
 
+  async rewriteQuery(payload: {
+    question: string;
+    conversation: Array<{ role: 'user' | 'assistant'; content: string }>;
+  }): Promise<{ rewrittenQuery: string }> {
+    return aiRequest<{ rewrittenQuery: string }>('/internal/rag/rewrite-query', {
+      body: payload,
+      retries: 0,
+      timeoutMs: 15000,
+    });
+  },
+
   async summarize(documentTitle: string, chunks: EvidenceChunk[]): Promise<SummaryResult> {
     return aiRequest<SummaryResult>('/internal/rag/summary', {
       body: { document_title: documentTitle, chunks },
@@ -179,17 +190,19 @@ export const aiClient = {
   },
 
   /**
-   * Streams Server-Sent Events from the AI service. Yields parsed event objects.
+   * Streams Server-Sent Events from an internal AI service endpoint.
    */
-  async *streamAnswer(payload: {
-    question: string;
-    chunks: EvidenceChunk[];
-    conversation: Array<{ role: 'user' | 'assistant'; content: string }>;
-    mode: 'document' | 'multi' | 'library';
-  }): AsyncGenerator<{ event: string; data: Record<string, unknown> }, void, unknown> {
-    const url = `${env.AI_SERVICE_URL.replace(/\/$/, '')}/internal/rag/stream`;
+  async *streamSse(
+    path: string,
+    payload: unknown,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): AsyncGenerator<{ event: string; data: Record<string, unknown> }, void, unknown> {
+    const url = `${env.AI_SERVICE_URL.replace(/\/$/, '')}${path}`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), env.AI_SERVICE_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), options?.timeoutMs ?? env.AI_SERVICE_TIMEOUT_MS);
+    if (options?.signal) {
+      options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
     let response: Response;
     try {
       response = await fetch(url, {
@@ -247,5 +260,41 @@ export const aiClient = {
     } finally {
       reader.releaseLock();
     }
+  },
+
+  async *streamAnswer(
+    payload: {
+      question: string;
+      chunks: EvidenceChunk[];
+      conversation: Array<{ role: 'user' | 'assistant'; content: string }>;
+      mode: 'document' | 'multi' | 'library';
+    },
+    signal?: AbortSignal,
+  ) {
+    yield* this.streamSse('/internal/rag/stream', payload, { signal });
+  },
+
+  async *streamSummary(
+    documentTitle: string,
+    chunks: EvidenceChunk[],
+    signal?: AbortSignal,
+  ) {
+    yield* this.streamSse(
+      '/internal/rag/summary/stream',
+      { document_title: documentTitle, chunks },
+      { timeoutMs: 180000, signal },
+    );
+  },
+
+  async *streamCompare(
+    documents: Array<{ id: string; title: string; chunks: EvidenceChunk[] }>,
+    focus?: string,
+    signal?: AbortSignal,
+  ) {
+    yield* this.streamSse(
+      '/internal/rag/compare/stream',
+      { documents, focus },
+      { timeoutMs: 240000, signal },
+    );
   },
 };

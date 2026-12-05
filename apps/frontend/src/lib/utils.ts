@@ -14,16 +14,36 @@ export function formatBytes(bytes: number | null | undefined): string {
 }
 
 export function formatDate(value: string | Date | null | undefined): string {
-  if (!value) return '—';
+  if (!value) return '-';
   const date = typeof value === 'string' ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return '—';
+  if (Number.isNaN(date.getTime())) return '-';
   return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+const MONTH_YEAR_ONLY_RE =
+  /^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?,?\s+(?:of\s+)?(?:19|20)\d{2}$/i;
+
+export function formatTimelineDate(
+  eventDate: string | Date | null | undefined,
+  dateText?: string | null,
+): string {
+  const rawText = dateText?.trim();
+  if (eventDate) {
+    const date = typeof eventDate === 'string' ? new Date(eventDate) : eventDate;
+    if (!Number.isNaN(date.getTime())) {
+      if (rawText && MONTH_YEAR_ONLY_RE.test(rawText)) {
+        return date.toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+      }
+      return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    }
+  }
+  return rawText || 'Date unclear';
+}
+
 export function formatDateTime(value: string | Date | null | undefined): string {
-  if (!value) return '—';
+  if (!value) return '-';
   const date = typeof value === 'string' ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return '—';
+  if (Number.isNaN(date.getTime())) return '-';
   return date.toLocaleString('en-IN', {
     day: '2-digit',
     month: 'short',
@@ -34,7 +54,7 @@ export function formatDateTime(value: string | Date | null | undefined): string 
 }
 
 export function relativeTime(value: string | Date | null | undefined): string {
-  if (!value) return '—';
+  if (!value) return '-';
   const date = typeof value === 'string' ? new Date(value) : value;
   const diff = Date.now() - date.getTime();
   const minutes = Math.round(diff / 60000);
@@ -56,9 +76,28 @@ export function titleCase(value: string): string {
     .join(' ');
 }
 
+const PROCESSING_STAGE_LABELS: Record<string, string> = {
+  QUEUED: 'Waiting to start',
+  VALIDATE_FILE: 'Checking PDF',
+  EXTRACT_TEXT: 'Reading pages',
+  OCR: 'Scanning pages',
+  CLEAN_TEXT: 'Organising text',
+  MAP_REFERENCES: 'Mapping page numbers',
+  EXTRACT_METADATA: 'Extracting case details',
+  CHUNK_TEXT: 'Organising sections',
+  GENERATE_EMBEDDINGS: 'Preparing search',
+  INDEX_CHUNKS: 'Finalising',
+  COMPLETE: 'Ready',
+};
+
+export function friendlyProcessingStage(stage: string | null | undefined): string {
+  if (!stage) return '-';
+  return PROCESSING_STAGE_LABELS[stage.toUpperCase()] ?? titleCase(stage);
+}
+
 export function truncate(value: string, length = 160): string {
   if (value.length <= length) return value;
-  return `${value.slice(0, length).trimEnd()}…`;
+  return `${value.slice(0, length).trimEnd()}...`;
 }
 
 export function initials(name: string): string {

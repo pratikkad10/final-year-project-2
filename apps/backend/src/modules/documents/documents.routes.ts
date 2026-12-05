@@ -4,7 +4,7 @@ import multer from 'multer';
 import { env } from '../../config/env';
 import { asyncHandler } from '../../utils/http';
 import { validate } from '../../middleware/validate';
-import { authenticate, can, currentUser } from '../../middleware/auth';
+import { authenticate, can, currentUser, requireVerified } from '../../middleware/auth';
 import { auditFromRequest } from '../../services/audit.service';
 import { AppError, ValidationError } from '../../utils/errors';
 import {
@@ -43,7 +43,7 @@ const upload = multer({
 });
 
 export const documentsRouter = Router();
-documentsRouter.use(authenticate);
+documentsRouter.use(authenticate, requireVerified);
 
 documentsRouter.get(
   '/',
@@ -217,8 +217,11 @@ documentsRouter.get(
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
     const { buffer, fileName } = await downloadDocumentBuffer(user.id, req.params.id);
+    const disposition = req.query.inline === 'true' ? 'inline' : 'attachment';
+    const safeName = fileName.replace(/[\r\n"]/g, '');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace(/"/g, '')}"`);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
     res.send(buffer);
   }),
 );

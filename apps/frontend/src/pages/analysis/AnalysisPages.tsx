@@ -1,12 +1,38 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Clock3, ExternalLink, GitCompareArrows, Landmark, ListChecks, Network, RefreshCw, Scale, Search, Sparkles, Users } from 'lucide-react';
+import {
+  ArrowUpDown,
+  BookOpen,
+  Calendar,
+  ChevronDown,
+  Clock3,
+  ExternalLink,
+  GitCompareArrows,
+  History,
+  Landmark,
+  ListChecks,
+  Plus,
+  RefreshCw,
+  Scale,
+  Search,
+  Square,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
-import { api } from '@/lib/api';
+import { api, streamApi } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { formatDate } from '@/lib/utils';
-import type { CitationItem, SummaryResponse } from '@/types/api';
+import { cn, formatDate, formatDateTime, formatTimelineDate, relativeTime, titleCase } from '@/lib/utils';
+import type {
+  ComparisonHistoryItem,
+  ComparisonPayload,
+  ComparisonResponse,
+  Paginated,
+  SummaryPayload,
+  SummaryResponse,
+} from '@/types/api';
 import {
   Alert,
   Badge,
@@ -18,18 +44,72 @@ import {
   EmptyState,
   PageHeader,
   Skeleton,
+  Spinner,
 } from '@/components/ui/card';
-import { Textarea } from '@/components/ui/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlays';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { DocumentPicker } from '@/components/DocumentPicker';
-import { CitationList } from '@/components/CitationList';
+import { Input, Textarea } from '@/components/ui/input';
+import { ConfirmDialog, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlays';
+import { PaginationBar, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { DocumentPicker, DocumentSelect } from '@/components/DocumentPicker';
+import { AnswerMarkdown } from '@/components/AnswerMarkdown';
+import { CitationList, openCitation } from '@/components/CitationList';
 
 function useInitialDocument() {
-  const [params] = useSearchParams();
-  const initial = params.get('documentId');
-  const [documentId, setDocumentId] = useState<string | null>(initial);
+  const [params, setParams] = useSearchParams();
+  const documentId = params.get('documentId');
+  const setDocumentId = useCallback(
+    (nextId: string | null) => {
+      const next = new URLSearchParams(params);
+      if (nextId) next.set('documentId', nextId);
+      else next.delete('documentId');
+      setParams(next, { replace: true });
+    },
+    [params, setParams],
+  );
   return { documentId, setDocumentId };
+}
+
+function JudgmentSelectBar({
+  documentId,
+  onChange,
+  fallbackTitle,
+  hint,
+  actions,
+}: {
+  documentId: string | null;
+  onChange: (id: string | null) => void;
+  fallbackTitle?: string;
+  hint: string;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <Card className="mb-4">
+      <CardContent className="space-y-2.5 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Selected judgment</p>
+            <p className="text-[11.5px] text-muted-foreground">{hint}</p>
+          </div>
+          {documentId ? (
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-[11.5px]" asChild>
+              <Link to={`/judgments/${documentId}?tab=document`}>
+                Open PDF <ExternalLink className="size-3" />
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
+          <DocumentSelect
+            value={documentId}
+            onChange={onChange}
+            fallbackTitle={fallbackTitle}
+            placeholder="Select a processed judgment..."
+            className="min-w-0 flex-1"
+          />
+          {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+        </div>
+      </CardContent>
+    </Card>
+  );
 }
 
 function SelectionCard({
@@ -62,9 +142,9 @@ function SelectionCard({
 
 function SummaryBlock({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-md border border-border p-3">
+    <div className="min-w-0 rounded-md border border-border p-3">
       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</p>
-      <div className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-foreground">{children}</div>
+      <div className="break-words whitespace-pre-wrap text-[12.5px] leading-relaxed text-foreground">{children}</div>
     </div>
   );
 }
@@ -72,195 +152,524 @@ function SummaryBlock({ title, children }: { title: string; children: React.Reac
 export function SummaryPage() {
   const { documentId, setDocumentId } = useInitialDocument();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const [summaryData, setSummaryData] = useState<SummaryResponse | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [stageMessage, setStageMessage] = useState('');
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['analysis', 'summary', documentId],
-    queryFn: () => api<SummaryResponse>(`/analysis/summary/${documentId}`),
-    enabled: Boolean(documentId),
-    retry: false,
-  });
+  const runSummaryStream = useCallback(
+    async (docId: string, refresh: boolean) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setStreaming(true);
+      setStreamError(null);
+      setStageMessage(refresh ? 'Regenerating structured summary...' : 'Loading judgment summary...');
+      if (refresh) {
+        setSummaryData((prev) => (prev ? { ...prev, citations: [] } : null));
+      } else {
+        setSummaryData(null);
+      }
 
-  const regenerate = useMutation({
-    mutationFn: () => api<SummaryResponse>('/analysis/summary', { method: 'POST', json: { documentId, refresh: true } }),
-    onSuccess: (result) => {
-      queryClient.setQueryData(['analysis', 'summary', documentId], result);
-      notify.success('Summary regenerated from the stored passages');
+      await streamApi(
+        '/analysis/summary/stream',
+        { documentId: docId, refresh },
+        {
+          onStage: ({ message }) => {
+            if (!controller.signal.aborted && message) setStageMessage(message);
+          },
+          onPartial: (payload) => {
+            if (controller.signal.aborted || !payload.summary) return;
+            const partial = payload.summary as SummaryPayload;
+            setSummaryData((prev) => ({
+              ...partial,
+              citations: prev?.citations ?? [],
+              insufficientEvidence: false,
+              generatedAt: prev?.generatedAt ?? new Date().toISOString(),
+            }));
+          },
+          onDone: (payload) => {
+            if (controller.signal.aborted) return;
+            setSummaryData(payload as unknown as SummaryResponse);
+            setStreaming(false);
+            setStageMessage('');
+            if (refresh) notify.success('Summary regenerated from the stored passages');
+          },
+          onError: (message) => {
+            if (controller.signal.aborted) return;
+            setStreamError(message);
+            setStreaming(false);
+            setStageMessage('');
+          },
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setStreaming(false);
     },
-    onError: (err: Error) => notify.error(err),
-  });
+    [],
+  );
+
+  useEffect(() => {
+    if (!documentId) {
+      abortRef.current?.abort();
+      setSummaryData(null);
+      setStreaming(false);
+      setStreamError(null);
+      setStageMessage('');
+      return;
+    }
+    void runSummaryStream(documentId, false);
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, [documentId, runSummaryStream]);
+
+  const stopStream = () => {
+    abortRef.current?.abort();
+    setStreaming(false);
+    setStageMessage('');
+  };
+
+  const data = summaryData;
 
   return (
     <div>
       <PageHeader
         title="Judgment summary"
-        description="A structured summary generated only from extracted passages, with page-level citations for verification."
+        description="A structured case summary created directly from the judgment text, with page-level citations."
         breadcrumbs={[{ label: 'Analysis' }, { label: 'Judgment Summary' }]}
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => navigate(documentId ? `/analysis/compare?documentId=${documentId}` : '/analysis/compare')}
+          >
+            <GitCompareArrows /> Compare with others
+          </Button>
+        }
       />
-      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-        <div className="space-y-3">
-          <SelectionCard
-            documentId={documentId ? [documentId] : []}
-            onChange={(ids) => setDocumentId(ids[ids.length - 1] ?? null)}
-            label="Choose a judgment"
-            hint="Only processed judgments with extracted passages can be summarised."
-          />
-          {data ? (
-            <Card>
-              <CardContent className="space-y-2 text-[11.5px] text-muted-foreground">
-                <p className="flex items-center justify-between">
-                  Provider <Badge variant="outline">{data.provider}</Badge>
-                </p>
-                <p className="flex items-center justify-between">
-                  Model <span className="max-w-[160px] truncate">{data.model}</span>
-                </p>
-                <p className="flex items-center justify-between">
-                  Citations <Badge variant={data.citations.length ? 'success' : 'warning'}>{data.citations.length} verified</Badge>
-                </p>
-                <Button variant="outline" size="sm" className="mt-1 w-full" onClick={() => regenerate.mutate()} loading={regenerate.isPending}>
+
+      <JudgmentSelectBar
+        documentId={documentId}
+        onChange={setDocumentId}
+        hint="Select a single processed judgment from the dropdown to inspect or regenerate its structured summary."
+        actions={
+          documentId && (data || streaming) ? (
+            <>
+              <Badge variant={data?.citations.length ? 'success' : 'warning'} dot>
+                {data?.citations.length ?? 0} verified citations
+              </Badge>
+              {streaming ? (
+                <Button variant="outline" size="sm" onClick={stopStream}>
+                  <Square /> Stop generating
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => void runSummaryStream(documentId, true)}>
                   <RefreshCw /> Regenerate summary
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+
+      <div className="min-w-0 space-y-3">
+        {!documentId ? (
+          <EmptyState
+            title="Select a judgment"
+            description="Choose a processed judgment from the dropdown above to see its overview, issues, reasoning and decision with citations."
+            icon={<BookOpen className="size-5" />}
+          />
+        ) : streamError ? (
+          <Alert variant="warning" title="Summary unavailable">
+            {streamError}{' '}
+            <button type="button" className="underline" onClick={() => void runSummaryStream(documentId, false)}>
+              Retry
+            </button>
+          </Alert>
+        ) : streaming && !data ? (
+          <div className="space-y-3">
+            <Card>
+              <CardContent className="flex items-center justify-between gap-2 text-[12.5px] text-muted-foreground">
+                <span className="flex items-center gap-2">
+                  <Spinner className="size-4 text-primary" /> {stageMessage || 'Preparing structured judgment summary...'}
+                </span>
+                <Button variant="outline" size="sm" onClick={stopStream}>
+                  <Square /> Stop
                 </Button>
               </CardContent>
             </Card>
-          ) : null}
-        </div>
-
-        <div>
-          {!documentId ? (
-            <EmptyState
-              title="Select a judgment"
-              description="Choose a processed judgment to see its overview, issues, reasoning and decision with citations."
-              icon={<BookOpen className="size-5" />}
-            />
-          ) : isLoading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 5 }).map((_, index) => (
-                <Skeleton key={index} className="h-24 w-full" />
-              ))}
-            </div>
-          ) : isError ? (
-            <Alert variant="warning" title="Summary unavailable">
-              {errorText(error)}
-            </Alert>
-          ) : data ? (
-            <div className="space-y-3">
-              {data.insufficientEvidence ? (
-                <Alert variant="warning" title="Limited evidence">
-                  The summary could not be firmly grounded in the extracted text. Treat it as a starting point and verify each citation.
-                </Alert>
-              ) : null}
-              <Card>
-                <CardHeader className="flex-row items-center justify-between">
-                  <div>
-                    <CardTitle>Case overview</CardTitle>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">Generated {formatDate(data.generatedAt)}</p>
-                  </div>
-                  <Badge variant="primary">{data.legalIssues.length} issues</Badge>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{data.caseOverview}</p>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <SummaryBlock title="Parties">{data.parties || 'Not recorded'}</SummaryBlock>
-                    <SummaryBlock title="Provisions">{data.provisions.length ? data.provisions.join('; ') : 'None identified'}</SummaryBlock>
-                    <SummaryBlock title="Facts">{data.facts || 'Not recorded'}</SummaryBlock>
-                    <SummaryBlock title="Arguments">{data.arguments || 'Not recorded'}</SummaryBlock>
-                  </div>
-                  <SummaryBlock title="Legal issues">
-                    {data.legalIssues.length ? (
-                      <ul className="list-disc space-y-1 pl-4">
-                        {data.legalIssues.map((issue) => (
-                          <li key={issue}>{issue}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      'None identified'
-                    )}
-                  </SummaryBlock>
-                  <SummaryBlock title="Reasoning">{data.reasoning || 'Not recorded'}</SummaryBlock>
-                  <SummaryBlock title="Decision">{data.decision || 'Not recorded'}</SummaryBlock>
-                  {data.observations.length ? (
-                    <SummaryBlock title="Observations">
-                      <ul className="list-disc space-y-1 pl-4">
-                        {data.observations.map((observation) => (
-                          <li key={observation}>{observation}</li>
-                        ))}
-                      </ul>
-                    </SummaryBlock>
-                  ) : null}
-                  <CitationList citations={data.citations.map((citation) => ({ ...citation, documentTitle: citation.documentTitle ?? 'This judgment' }))} />
+            {Array.from({ length: 4 }).map((_, index) => (
+              <Skeleton key={index} className="h-24 w-full" />
+            ))}
+          </div>
+        ) : data ? (
+          <div className="space-y-3">
+            {streaming ? (
+              <Card className="border-primary/30 bg-primary/5">
+                <CardContent className="flex items-center justify-between gap-2 py-2.5 text-[12px] text-foreground">
+                  <span className="flex items-center gap-2">
+                    <Spinner className="size-3.5 text-primary" /> {stageMessage || 'Streaming summary sections...'}
+                  </span>
+                  <Badge variant="primary" dot>Live</Badge>
                 </CardContent>
               </Card>
-              <p className="text-[10.5px] text-muted-foreground">
-                Generated content is a research aid. Always verify the cited page before relying on it.
-              </p>
-            </div>
-          ) : null}
-        </div>
-      </div>
-      <div className="mt-3">
-        <Button variant="ghost" size="sm" onClick={() => navigate('/analysis/compare')}>
-          <GitCompareArrows /> Compare this judgment with others
-        </Button>
+            ) : null}
+            <Card>
+              <CardHeader className="flex-row items-center justify-between">
+                <div>
+                  <CardTitle>Case overview</CardTitle>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {streaming ? 'Streaming live...' : `Generated ${formatDate(data.generatedAt)}`}
+                  </p>
+                </div>
+                <Badge variant="outline">{data.legalIssues.length} issues</Badge>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <AnswerMarkdown
+                  content={data.caseOverview || (streaming ? 'Drafting overview...' : 'Not recorded')}
+                  citations={data.citations}
+                  onCitationClick={(citation) => openCitation(navigate, citation)}
+                />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <SummaryBlock title="Parties">
+                    <AnswerMarkdown
+                      content={data.parties || (streaming ? '...' : 'Not recorded')}
+                      citations={data.citations}
+                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                    />
+                  </SummaryBlock>
+                  <SummaryBlock title="Provisions">
+                    <AnswerMarkdown
+                      content={data.provisions.length ? data.provisions.join('; ') : streaming ? '...' : 'None identified'}
+                      citations={data.citations}
+                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                    />
+                  </SummaryBlock>
+                  <SummaryBlock title="Facts">
+                    <AnswerMarkdown
+                      content={data.facts || (streaming ? '...' : 'Not recorded')}
+                      citations={data.citations}
+                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                    />
+                  </SummaryBlock>
+                  <SummaryBlock title="Arguments">
+                    <AnswerMarkdown
+                      content={data.arguments || (streaming ? '...' : 'Not recorded')}
+                      citations={data.citations}
+                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                    />
+                  </SummaryBlock>
+                </div>
+                <SummaryBlock title="Legal issues">
+                  {data.legalIssues.length ? (
+                    <ul className="list-disc space-y-1 pl-4">
+                      {data.legalIssues.map((issue, idx) => (
+                        <li key={`${idx}-${issue.slice(0, 24)}`}>
+                          <AnswerMarkdown
+                            content={issue}
+                            citations={data.citations}
+                            onCitationClick={(citation) => openCitation(navigate, citation)}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : streaming ? (
+                    '...'
+                  ) : (
+                    'None identified'
+                  )}
+                </SummaryBlock>
+                <SummaryBlock title="Reasoning">
+                  <AnswerMarkdown
+                    content={data.reasoning || (streaming ? '...' : 'Not recorded')}
+                    citations={data.citations}
+                    onCitationClick={(citation) => openCitation(navigate, citation)}
+                  />
+                </SummaryBlock>
+                <SummaryBlock title="Decision">
+                  <AnswerMarkdown
+                    content={data.decision || (streaming ? '...' : 'Not recorded')}
+                    citations={data.citations}
+                    onCitationClick={(citation) => openCitation(navigate, citation)}
+                  />
+                </SummaryBlock>
+                {data.observations.length ? (
+                  <SummaryBlock title="Observations">
+                    <ul className="list-disc space-y-1 pl-4">
+                      {data.observations.map((observation, idx) => (
+                        <li key={`${idx}-${observation.slice(0, 24)}`}>
+                          <AnswerMarkdown
+                            content={observation}
+                            citations={data.citations}
+                            onCitationClick={(citation) => openCitation(navigate, citation)}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </SummaryBlock>
+                ) : null}
+                {!streaming ? (
+                  <CitationList citations={data.citations.map((citation) => ({ ...citation, documentTitle: citation.documentTitle ?? 'This judgment' }))} />
+                ) : null}
+              </CardContent>
+            </Card>
+            <p className="text-[10.5px] text-muted-foreground">
+              Generated content is a research aid. Always verify the cited page before relying on it.
+            </p>
+          </div>
+        ) : null}
       </div>
     </div>
   );
 }
 
-interface CompareResponse {
-  comparison: {
-    cases: Array<{
-      documentId: string;
-      title: string;
-      facts: string;
-      legalIssues: string[];
-      arguments: string;
-      reasoning: string;
-      provisions: string[];
-      decision: string;
-    }>;
-    similarities: string[];
-    differences: string[];
-    conflicts: string[];
-    conclusion: string;
-  };
-  citations: CitationItem[];
-  insufficientEvidence: boolean;
-  provider: string;
-  model: string;
-  generatedAt: string;
-}
-
 export function ComparePage() {
-  const [params] = useSearchParams();
-  const initial = params.get('documentId');
-  const [selected, setSelected] = useState<string[]>(initial ? [initial] : []);
-  const [focus, setFocus] = useState('');
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const initialDocId = params.get('documentId');
+  const comparisonIdParam = params.get('comparisonId');
 
-  const compare = useMutation({
-    mutationFn: () =>
-      api<CompareResponse>('/analysis/compare', {
-        method: 'POST',
-        json: { documentIds: selected, focus: focus.trim() || undefined },
-      }),
+  const [selected, setSelected] = useState<string[]>(initialDocId ? [initialDocId] : []);
+  const [focus, setFocus] = useState('');
+  const [compareData, setCompareData] = useState<ComparisonResponse | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [stageMessage, setStageMessage] = useState('');
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [deleteTarget, setDeleteTarget] = useState<ComparisonHistoryItem | null>(null);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const resultSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const recentHistoryQuery = useQuery({
+    queryKey: ['analysis', 'comparisons', 'recent'],
+    queryFn: () => api<Paginated<ComparisonHistoryItem>>('/analysis/comparisons?page=1&limit=8'),
+  });
+
+  const historyListQuery = useQuery({
+    queryKey: ['analysis', 'comparisons', 'list', historyPage, historySearch],
+    queryFn: () => {
+      const trimmed = historySearch.trim();
+      const queryPart = trimmed ? `&query=${encodeURIComponent(trimmed)}` : '';
+      return api<Paginated<ComparisonHistoryItem>>(`/analysis/comparisons?page=${historyPage}&limit=10${queryPart}`);
+    },
+  });
+
+  const detailQuery = useQuery({
+    queryKey: ['analysis', 'comparison', comparisonIdParam],
+    queryFn: () => api<ComparisonResponse>(`/analysis/comparisons/${comparisonIdParam}`),
+    enabled: Boolean(comparisonIdParam) && !streaming && !streamError && compareData?.id !== comparisonIdParam,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (!comparisonIdParam) {
+      if (!streaming && compareData?.id) {
+        setCompareData(null);
+        setStreamError(null);
+      }
+      return;
+    }
+    if (detailQuery.data && !streaming) {
+      setCompareData(detailQuery.data);
+      setSelected(detailQuery.data.availableDocumentIds ?? detailQuery.data.documentIds ?? []);
+      setFocus(detailQuery.data.focus ?? '');
+      setStreamError(null);
+    }
+  }, [comparisonIdParam, detailQuery.data, streaming, compareData?.id]);
+
+  const scrollToResult = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      window.setTimeout(() => {
+        const el = resultSectionRef.current;
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 60);
+    }
+  };
+
+  const openHistoryItem = (item: ComparisonHistoryItem) => {
+    if (streaming) return;
+    setStreamError(null);
+    const next = new URLSearchParams(params);
+    next.delete('documentId');
+    next.set('comparisonId', item.id);
+    setParams(next);
+    scrollToResult();
+  };
+
+  const showAllHistory = () => {
+    abortRef.current?.abort();
+    setStreaming(false);
+    setStageMessage('');
+    setStreamError(null);
+    setCompareData(null);
+    const next = new URLSearchParams(params);
+    next.delete('comparisonId');
+    setParams(next);
+  };
+
+  const startNewComparison = () => {
+    abortRef.current?.abort();
+    setStreaming(false);
+    setStageMessage('');
+    setStreamError(null);
+    setCompareData(null);
+    setSelected([]);
+    setFocus('');
+    setParams(new URLSearchParams());
+  };
+
+  const deleteComparisonMutation = useMutation({
+    mutationFn: (id: string) => api(`/analysis/comparisons/${id}`, { method: 'DELETE' }),
+    onSuccess: (_data, deletedId) => {
+      notify.success('Comparison deleted');
+      setDeleteTarget(null);
+      if (comparisonIdParam === deletedId || compareData?.id === deletedId) {
+        setCompareData(null);
+        const next = new URLSearchParams(params);
+        next.delete('comparisonId');
+        setParams(next, { replace: true });
+      }
+      queryClient.removeQueries({ queryKey: ['analysis', 'comparison', deletedId] });
+      void queryClient.invalidateQueries({ queryKey: ['analysis', 'comparisons'] });
+    },
     onError: (err: Error) => notify.error(err),
   });
+
+  const clearHistoryMutation = useMutation({
+    mutationFn: () => api<{ deleted: number }>('/analysis/comparisons', { method: 'DELETE' }),
+    onSuccess: () => {
+      notify.success('Comparison history cleared');
+      setClearConfirmOpen(false);
+      setCompareData(null);
+      setHistoryPage(1);
+      if (comparisonIdParam) {
+        const next = new URLSearchParams(params);
+        next.delete('comparisonId');
+        setParams(next, { replace: true });
+      }
+      queryClient.removeQueries({ queryKey: ['analysis', 'comparison'] });
+      void queryClient.invalidateQueries({ queryKey: ['analysis', 'comparisons'] });
+    },
+    onError: (err: Error) => notify.error(err),
+  });
+
+  const runCompare = async (overrideIds?: string[], overrideFocus?: string | null) => {
+    const targetIds = overrideIds ?? selected;
+    const targetFocus = overrideFocus !== undefined ? overrideFocus ?? '' : focus;
+    if (targetIds.length < 2 || streaming) return;
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setStreaming(true);
+    setStreamError(null);
+    setStageMessage(`Loading passages from ${targetIds.length} judgments...`);
+    setCompareData(null);
+    if (comparisonIdParam) {
+      const next = new URLSearchParams(params);
+      next.delete('comparisonId');
+      setParams(next, { replace: true });
+    }
+    scrollToResult();
+
+    await streamApi(
+      '/analysis/compare/stream',
+      { documentIds: targetIds, focus: targetFocus.trim() || undefined },
+      {
+        onStage: ({ message }) => {
+          if (!controller.signal.aborted && message) setStageMessage(message);
+        },
+        onPartial: (payload) => {
+          if (controller.signal.aborted || !payload.comparison) return;
+          setCompareData({
+            comparison: payload.comparison as ComparisonPayload,
+            citations: [],
+            insufficientEvidence: false,
+            generatedAt: new Date().toISOString(),
+          });
+        },
+        onDone: (payload) => {
+          if (controller.signal.aborted) return;
+          const completed = payload as unknown as ComparisonResponse;
+          setCompareData(completed);
+          setStreaming(false);
+          setStageMessage('');
+          if (completed.id) {
+            queryClient.setQueryData(['analysis', 'comparison', completed.id], completed);
+            const next = new URLSearchParams(params);
+            next.delete('documentId');
+            next.set('comparisonId', completed.id);
+            setParams(next, { replace: true });
+          }
+          void queryClient.invalidateQueries({ queryKey: ['analysis', 'comparisons'] });
+        },
+        onError: (message) => {
+          if (controller.signal.aborted) return;
+          setStreamError(message);
+          setStreaming(false);
+          setStageMessage('');
+          notify.error(message);
+        },
+      },
+      controller.signal,
+    );
+    if (!controller.signal.aborted) setStreaming(false);
+  };
+
+  const stopCompare = () => {
+    abortRef.current?.abort();
+    setStreaming(false);
+    setStageMessage('');
+  };
+
+  const recentItems = recentHistoryQuery.data?.items ?? [];
+  const totalSavedCount = recentHistoryQuery.data?.pagination.total ?? 0;
+  const historyItems = historyListQuery.data?.items ?? [];
+  const activeComparisonId = compareData?.id ?? comparisonIdParam;
+  const missingSourceCount =
+    compareData?.documentIds && compareData?.availableDocumentIds
+      ? Math.max(0, compareData.documentIds.length - compareData.availableDocumentIds.length)
+      : 0;
 
   return (
     <div>
       <PageHeader
         title="Judgment comparison"
-        description="Compare two to four judgments side by side. Differences are drawn only from the text of the selected judgments."
+        description="Compare two to four judgments side by side. Differences are drawn only from the text of the selected judgments, and completed comparisons are saved to your history."
         breadcrumbs={[{ label: 'Analysis' }, { label: 'Judgment Comparison' }]}
+        actions={
+          compareData || comparisonIdParam || selected.length > 0 ? (
+            <>
+              {compareData || comparisonIdParam ? (
+                <Button variant="outline" size="sm" onClick={showAllHistory} disabled={streaming}>
+                  <History /> History{totalSavedCount > 0 ? ` (${totalSavedCount})` : ''}
+                </Button>
+              ) : null}
+              <Button variant="outline" size="sm" onClick={startNewComparison} disabled={streaming}>
+                <Plus /> New comparison
+              </Button>
+            </>
+          ) : undefined
+        }
       />
-      <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
-        <div className="space-y-3">
+      <div className="grid gap-4 xl:grid-cols-[310px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-3">
           <SelectionCard
             documentId={selected}
             onChange={setSelected}
             multiple
             max={4}
             label="Judgments to compare"
-            hint="Select 2–4 processed judgments. Each case is analysed from its own passages."
+            hint="Select 2 to 4 ready judgments to compare side by side."
           />
           <Card>
             <CardContent className="space-y-2">
@@ -274,111 +683,338 @@ export function ComparePage() {
                 onChange={(event) => setFocus(event.target.value)}
                 placeholder="e.g. standard for grant of anticipatory bail"
               />
-              <Button className="w-full" onClick={() => compare.mutate()} loading={compare.isPending} disabled={selected.length < 2}>
-                <GitCompareArrows /> Compare {selected.length || ''} judgments
-              </Button>
+              <div className="flex gap-2">
+                <Button className="flex-1" onClick={() => void runCompare()} loading={streaming} disabled={selected.length < 2 || streaming}>
+                  <GitCompareArrows /> Compare {selected.length || ''} judgments
+                </Button>
+                {streaming ? (
+                  <Button variant="outline" onClick={stopCompare}>
+                    <Square /> Stop
+                  </Button>
+                ) : null}
+              </div>
             </CardContent>
           </Card>
-          {compare.data ? (
+
+          {compareData && !streaming ? (
             <Card>
               <CardContent className="space-y-1.5 text-[11.5px] text-muted-foreground">
                 <p className="flex items-center justify-between">
-                  Provider <Badge variant="outline">{compare.data.provider}</Badge>
-                </p>
-                <p className="flex items-center justify-between">
-                  Verified citations <Badge variant="success">{compare.data.citations.length}</Badge>
+                  Verified citations <Badge variant="success" dot>{compareData.citations.length}</Badge>
                 </p>
               </CardContent>
             </Card>
           ) : null}
+
+          <Card>
+            <CardHeader className="flex-row items-center justify-between gap-2 pb-2.5">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <History className="size-3.5 shrink-0 text-muted-foreground" />
+                <CardTitle>Comparison history</CardTitle>
+              </div>
+              {totalSavedCount > 0 ? <Badge variant="outline">{totalSavedCount}</Badge> : null}
+            </CardHeader>
+            <CardContent className="space-y-2 pt-2">
+              {recentHistoryQuery.isLoading ? (
+                <div className="space-y-1.5">
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                </div>
+              ) : recentItems.length === 0 ? (
+                <p className="text-[11.5px] text-muted-foreground">
+                  Completed comparisons are saved here automatically so you can revisit them anytime.
+                </p>
+              ) : (
+                <>
+                  <div className="scrollbar-thin max-h-72 space-y-1.5 overflow-y-auto pr-0.5">
+                    {recentItems.map((item) => {
+                      const active = activeComparisonId === item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          className={cn(
+                            'group flex items-start gap-1.5 rounded-md border p-2 text-left transition-colors',
+                            active
+                              ? 'border-primary/50 bg-accent/60'
+                              : 'border-border bg-card hover:bg-muted/50',
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openHistoryItem(item)}
+                            disabled={streaming}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <p className="line-clamp-2 text-[12px] font-medium leading-snug text-foreground">
+                              {item.title}
+                            </p>
+                            {item.focus ? (
+                              <p className="mt-0.5 truncate text-[10.5px] text-primary">Focus: {item.focus}</p>
+                            ) : null}
+                            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10.5px] text-muted-foreground">
+                              <span>{item.caseCount} cases</span>
+                              <span>• {item.citationCount} sources</span>
+                              <span>• {relativeTime(item.createdAt)}</span>
+                            </p>
+                          </button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete comparison ${item.title}`}
+                            disabled={streaming || deleteComparisonMutation.isPending}
+                            onClick={() => setDeleteTarget(item)}
+                            className="shrink-0 text-muted-foreground hover:text-destructive"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {(compareData || comparisonIdParam || totalSavedCount > recentItems.length) ? (
+                    <Button variant="ghost" size="sm" className="w-full text-[11.5px]" onClick={showAllHistory} disabled={streaming}>
+                      View full comparison history ({totalSavedCount})
+                    </Button>
+                  ) : null}
+                </>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
-        <div className="space-y-3">
-          {compare.isPending ? (
-            <Card>
-              <CardContent className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-                <Sparkles className="size-4 animate-pulse text-primary" /> Reading the selected judgments and preparing the comparison…
+        <div ref={resultSectionRef} className="min-w-0 space-y-3">
+          {streaming ? (
+            <Card className="border-primary/30 bg-primary/5">
+              <CardContent className="flex items-center justify-between gap-2 py-2.5 text-[12.5px] text-foreground">
+                <span className="flex items-center gap-2">
+                  <Spinner className="size-4 text-primary" /> {stageMessage || 'Reviewing the selected judgments to prepare the comparison...'}
+                </span>
+                <Badge variant="primary" dot>Live</Badge>
               </CardContent>
             </Card>
-          ) : compare.data ? (
+          ) : null}
+
+          {streamError && !compareData ? (
+            <Alert variant="danger" title="Comparison failed">
+              {streamError}{' '}
+              <button type="button" className="underline" onClick={() => void runCompare()}>
+                Retry
+              </button>
+            </Alert>
+          ) : comparisonIdParam && detailQuery.isLoading && !compareData ? (
+            <div className="space-y-3">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-64 w-full" />
+              <div className="grid gap-3 md:grid-cols-2">
+                <Skeleton className="h-40 w-full" />
+                <Skeleton className="h-40 w-full" />
+              </div>
+            </div>
+          ) : comparisonIdParam && detailQuery.isError && !compareData ? (
+            <Alert variant="warning" title="Saved comparison unavailable">
+              {errorText(detailQuery.error, 'This comparison could not be loaded.')}{' '}
+              <button type="button" className="underline" onClick={showAllHistory}>
+                View comparison history
+              </button>
+            </Alert>
+          ) : compareData ? (
             <>
-              {compare.data.insufficientEvidence ? (
-                <Alert variant="warning" title="Comparison not firmly supported">
-                  The generated comparison could not be verified against retrieved passages. Verify against the judgments directly.
-                </Alert>
+              {!streaming ? (
+                <Card>
+                  <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13px] font-semibold text-foreground">
+                          {compareData.title ?? `${compareData.comparison.cases.length} judgments compared`}
+                        </span>
+                        {compareData.focus ? <Badge variant="outline">Focus: {compareData.focus}</Badge> : null}
+                        {missingSourceCount > 0 ? (
+                          <Badge variant="warning" dot>
+                            {missingSourceCount} source judgment{missingSourceCount === 1 ? '' : 's'} removed from library
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Saved {formatDateTime(compareData.generatedAt)}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="outline" size="sm" onClick={showAllHistory}>
+                        <History /> History
+                      </Button>
+                      {(compareData.availableDocumentIds?.length ?? selected.length) >= 2 ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            void runCompare(
+                              compareData.availableDocumentIds ?? selected,
+                              compareData.focus ?? focus,
+                            )
+                          }
+                        >
+                          <RefreshCw /> Re-compare
+                        </Button>
+                      ) : null}
+                    </div>
+                  </CardContent>
+                </Card>
               ) : null}
-              <Card>
+
+              <Card className="overflow-hidden">
                 <CardHeader>
                   <CardTitle>Side-by-side</CardTitle>
                 </CardHeader>
-                <CardContent className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="w-[130px]">Aspect</TableHead>
-                        {compare.data.comparison.cases.map((item) => (
-                          <TableHead key={item.documentId}>{item.title}</TableHead>
-                        ))}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {[
-                        ['Facts', 'facts'],
-                        ['Issues', 'legalIssues'],
-                        ['Arguments', 'arguments'],
-                        ['Reasoning', 'reasoning'],
-                        ['Provisions', 'provisions'],
-                        ['Decision', 'decision'],
-                      ].map(([label, key]) => (
-                        <TableRow key={key}>
-                          <TableCell className="align-top text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</TableCell>
-                          {compare.data.comparison.cases.map((item) => {
+                <CardContent className="p-0 sm:p-5 sm:pt-4">
+                  {/* Mobile stacked comparison cards */}
+                  <div className="divide-y divide-border md:hidden">
+                    {[
+                      ['Facts', 'facts'],
+                      ['Issues', 'legalIssues'],
+                      ['Arguments', 'arguments'],
+                      ['Reasoning', 'reasoning'],
+                      ['Provisions', 'provisions'],
+                      ['Decision', 'decision'],
+                    ].map(([label, key]) => (
+                      <div key={`mobile-${key}`} className="space-y-2.5 p-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
+                        <div className="space-y-2.5">
+                          {compareData.comparison.cases.map((item) => {
                             const value = item[key as keyof typeof item];
                             return (
-                              <TableCell key={`${item.documentId}-${key}`} className="min-w-[220px] align-top text-[12px] leading-relaxed">
+                              <div key={`mobile-${item.documentId}-${key}`} className="rounded-md border border-border bg-muted/30 p-2.5 text-[12px] leading-relaxed">
+                                <p className="mb-1 text-[11px] font-semibold text-foreground">{item.title}</p>
                                 {Array.isArray(value) ? (
                                   value.length ? (
                                     <ul className="list-disc space-y-1 pl-4">
-                                      {value.map((entry) => (
-                                        <li key={entry}>{entry}</li>
+                                      {value.map((entry, idx) => (
+                                        <li key={`mobile-${item.documentId}-${key}-${idx}`}>
+                                          <AnswerMarkdown
+                                            content={entry}
+                                            citations={compareData.citations}
+                                            onCitationClick={(citation) => openCitation(navigate, citation)}
+                                          />
+                                        </li>
                                       ))}
                                     </ul>
+                                  ) : streaming ? (
+                                    <span className="italic text-muted-foreground">Analyzing...</span>
                                   ) : (
-                                    '—'
+                                    'Not recorded'
                                   )
+                                ) : value ? (
+                                  <AnswerMarkdown
+                                    content={String(value)}
+                                    citations={compareData.citations}
+                                    onCitationClick={(citation) => openCitation(navigate, citation)}
+                                  />
+                                ) : streaming ? (
+                                  <span className="italic text-muted-foreground">Analyzing...</span>
                                 ) : (
-                                  String(value || '—')
+                                  'Not recorded'
                                 )}
-                              </TableCell>
+                              </div>
                             );
                           })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop & tablet side-by-side table */}
+                  <div className="hidden overflow-x-auto md:block">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-[104px]">Aspect</TableHead>
+                          {compareData.comparison.cases.map((item) => (
+                            <TableHead key={item.documentId} className="min-w-[190px] max-w-[300px] whitespace-normal">
+                              {item.title}
+                            </TableHead>
+                          ))}
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                      </TableHeader>
+                      <TableBody>
+                        {[
+                          ['Facts', 'facts'],
+                          ['Issues', 'legalIssues'],
+                          ['Arguments', 'arguments'],
+                          ['Reasoning', 'reasoning'],
+                          ['Provisions', 'provisions'],
+                          ['Decision', 'decision'],
+                        ].map(([label, key]) => (
+                          <TableRow key={key}>
+                            <TableCell className="align-top text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</TableCell>
+                            {compareData.comparison.cases.map((item) => {
+                              const value = item[key as keyof typeof item];
+                              return (
+                                <TableCell key={`${item.documentId}-${key}`} className="min-w-[190px] break-words align-top text-[12px] leading-relaxed">
+                                  {Array.isArray(value) ? (
+                                    value.length ? (
+                                      <ul className="list-disc space-y-1 pl-4">
+                                        {value.map((entry, idx) => (
+                                          <li key={`${item.documentId}-${key}-${idx}`}>
+                                            <AnswerMarkdown
+                                              content={entry}
+                                              citations={compareData.citations}
+                                              onCitationClick={(citation) => openCitation(navigate, citation)}
+                                            />
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    ) : streaming ? (
+                                      <span className="italic text-muted-foreground">Analyzing...</span>
+                                    ) : (
+                                      'Not recorded'
+                                    )
+                                  ) : value ? (
+                                    <AnswerMarkdown
+                                      content={String(value)}
+                                      citations={compareData.citations}
+                                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                                    />
+                                  ) : streaming ? (
+                                    <span className="italic text-muted-foreground">Analyzing...</span>
+                                  ) : (
+                                    'Not recorded'
+                                  )}
+                                </TableCell>
+                              );
+                            })}
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
                 </CardContent>
               </Card>
 
               <div className="grid gap-3 md:grid-cols-2">
                 {[
-                  { title: 'Similarities', items: compare.data.comparison.similarities, tone: 'success' as const },
-                  { title: 'Differences', items: compare.data.comparison.differences, tone: 'info' as const },
-                  { title: 'Conflicts', items: compare.data.comparison.conflicts, tone: 'warning' as const },
+                  { title: 'Similarities', items: compareData.comparison.similarities, tone: 'success' as const },
+                  { title: 'Differences', items: compareData.comparison.differences, tone: 'info' as const },
+                  { title: 'Conflicts', items: compareData.comparison.conflicts, tone: 'warning' as const },
                 ].map((section) => (
                   <Card key={section.title}>
                     <CardHeader className="flex-row items-center justify-between">
                       <CardTitle>{section.title}</CardTitle>
-                      <Badge variant={section.tone === 'success' ? 'success' : section.tone === 'warning' ? 'warning' : 'outline'}>
-                        {section.items.length}
-                      </Badge>
+                      <Badge variant="outline">{section.items.length}</Badge>
                     </CardHeader>
                     <CardContent>
                       {section.items.length === 0 ? (
-                        <p className="text-[12px] text-muted-foreground">None identified.</p>
+                        <p className="text-[12px] text-muted-foreground">
+                          {streaming ? 'Waiting for comparison points...' : 'None identified.'}
+                        </p>
                       ) : (
                         <ul className="list-disc space-y-1 pl-4 text-[12.5px] leading-relaxed">
-                          {section.items.map((item) => (
-                            <li key={item}>{item}</li>
+                          {section.items.map((item, idx) => (
+                            <li key={`${section.title}-${idx}`}>
+                              <AnswerMarkdown
+                                content={item}
+                                citations={compareData.citations}
+                                onCitationClick={(citation) => openCitation(navigate, citation)}
+                              />
+                            </li>
                           ))}
                         </ul>
                       )}
@@ -390,29 +1026,177 @@ export function ComparePage() {
                     <CardTitle>Conclusion</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed">{compare.data.comparison.conclusion || '—'}</p>
+                    {compareData.comparison.conclusion ? (
+                      <AnswerMarkdown
+                        content={compareData.comparison.conclusion}
+                        citations={compareData.citations}
+                        onCitationClick={(citation) => openCitation(navigate, citation)}
+                      />
+                    ) : (
+                      <p className="text-[12px] text-muted-foreground">
+                        {streaming ? 'Drafting conclusion...' : 'Not recorded'}
+                      </p>
+                    )}
                   </CardContent>
                 </Card>
               </div>
 
-              <Card>
-                <CardHeader>
-                  <CardTitle>Verified sources</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <CitationList citations={compare.data.citations} />
-                </CardContent>
-              </Card>
+              {!streaming ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Verified sources</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <CitationList citations={compareData.citations} />
+                  </CardContent>
+                </Card>
+              ) : null}
             </>
+          ) : historyListQuery.isLoading ? (
+            <div className="space-y-3">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+            </div>
+          ) : historyItems.length > 0 || historySearch.trim().length > 0 ? (
+            <Card className="overflow-hidden">
+              <CardHeader className="flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <CardTitle>Comparison history</CardTitle>
+                    <Badge variant="outline">{historyListQuery.data?.pagination.total ?? 0}</Badge>
+                  </div>
+                  <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+                    Select two to four judgments on the left to start a new comparison, or reopen a saved comparison below.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setClearConfirmOpen(true)}
+                  disabled={(historyListQuery.data?.pagination.total ?? 0) === 0 || clearHistoryMutation.isPending}
+                >
+                  <Trash2 /> Clear history
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-3 pt-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={historySearch}
+                    onChange={(event) => {
+                      setHistorySearch(event.target.value);
+                      setHistoryPage(1);
+                    }}
+                    placeholder="Filter comparison history by case name or focus"
+                    className="pl-8"
+                    aria-label="Filter comparison history"
+                  />
+                </div>
+
+                {historyItems.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-muted-foreground">
+                    No saved comparisons matched “{historySearch}”.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border rounded-md border border-border">
+                    {historyItems.map((item) => (
+                      <div key={item.id} className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openHistoryItem(item)}
+                            className="text-left text-[13px] font-semibold text-foreground hover:text-primary hover:underline"
+                          >
+                            {item.title}
+                          </button>
+                          {item.focus ? (
+                            <p className="text-[11.5px] text-primary">Focus: {item.focus}</p>
+                          ) : null}
+                          {item.documentTitles.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {item.documentTitles.map((docTitle, index) => (
+                                <span
+                                  key={`${item.id}-${index}`}
+                                  className="inline-flex max-w-full items-center truncate rounded border border-border/80 bg-muted/40 px-2 py-0.5 text-[11px] text-foreground/85"
+                                >
+                                  {docTitle}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted-foreground">
+                            <span>{quantity(item.caseCount, 'judgment')}</span>
+                            <span>{quantity(item.similarityCount, 'similarity', 'similarities')}</span>
+                            <span>{quantity(item.differenceCount, 'difference')}</span>
+                            <span>{quantity(item.conflictCount, 'conflict')}</span>
+                            <span>{quantity(item.citationCount, 'source')}</span>
+                            <span>• {formatDateTime(item.createdAt)}</span>
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Button size="sm" variant="outline" onClick={() => openHistoryItem(item)}>
+                            Open
+                          </Button>
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            aria-label={`Delete comparison ${item.title}`}
+                            onClick={() => setDeleteTarget(item)}
+                            className="text-muted-foreground hover:text-destructive"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <PaginationBar
+                  pagination={historyListQuery.data?.pagination}
+                  onPageChange={setHistoryPage}
+                  label="Comparisons"
+                />
+              </CardContent>
+            </Card>
           ) : (
             <EmptyState
               title="Nothing compared yet"
-              description="Select at least two judgments and run the comparison. Every claim will point to a verified passage."
+              description="Select at least two judgments and run the comparison. Every point links back to the matching judgment page, and completed comparisons stay saved in your history."
               icon={<GitCompareArrows className="size-5" />}
             />
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete comparison from history?"
+        description={
+          deleteTarget
+            ? `"${deleteTarget.title}" will be permanently removed from your comparison history.`
+            : 'This comparison will be removed from your history.'
+        }
+        confirmLabel="Delete comparison"
+        destructive
+        loading={deleteComparisonMutation.isPending}
+        onConfirm={() => {
+          if (deleteTarget) deleteComparisonMutation.mutate(deleteTarget.id);
+        }}
+      />
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        onOpenChange={setClearConfirmOpen}
+        title="Clear all comparison history?"
+        description="All saved judgment comparisons on your account will be permanently deleted. Your uploaded judgments are not affected."
+        confirmLabel="Clear history"
+        destructive
+        loading={clearHistoryMutation.isPending}
+        onConfirm={() => clearHistoryMutation.mutate()}
+      />
     </div>
   );
 }
@@ -432,8 +1216,6 @@ interface EntitiesResponse {
   documentTitle: string;
   entities: EntityRow[];
   generated: boolean;
-  provider?: string;
-  model?: string;
 }
 
 interface PrecedentRow {
@@ -453,9 +1235,53 @@ interface PrecedentsResponse {
   disclaimer?: string;
 }
 
+const ENTITY_CATEGORY_META: Record<string, { label: string; order: number }> = {
+  COURT: { label: 'Courts', order: 1 },
+  JUDGE: { label: 'Judges', order: 2 },
+  PARTY: { label: 'Parties', order: 3 },
+  ACT: { label: 'Acts & Statutes', order: 4 },
+  STATUTE: { label: 'Statutes', order: 5 },
+  SECTION: { label: 'Sections & Provisions', order: 6 },
+  LEGAL_PROVISION: { label: 'Legal Concepts', order: 7 },
+  CASE_REFERENCE: { label: 'Case References', order: 8 },
+  OTHER: { label: 'Counsel & Other', order: 9 },
+  DATE: { label: 'Key Dates', order: 10 },
+};
+
+function entityCategoryLabel(type: string) {
+  return ENTITY_CATEGORY_META[type]?.label ?? type.replace(/_/g, ' ');
+}
+
+function entityCategoryIcon(type: string) {
+  switch (type) {
+    case 'COURT':
+      return <Landmark className="size-3.5 text-primary" />;
+    case 'JUDGE':
+    case 'PARTY':
+    case 'OTHER':
+      return <Users className="size-3.5 text-primary" />;
+    case 'ACT':
+    case 'STATUTE':
+    case 'SECTION':
+    case 'LEGAL_PROVISION':
+      return <BookOpen className="size-3.5 text-primary" />;
+    case 'DATE':
+      return <Calendar className="size-3.5 text-primary" />;
+    default:
+      return <Scale className="size-3.5 text-primary" />;
+  }
+}
+
 export function EntitiesPage() {
   const { documentId, setDocumentId } = useInitialDocument();
   const navigate = useNavigate();
+  const [entityFilter, setEntityFilter] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+
+  useEffect(() => {
+    setEntityFilter('');
+    setSelectedCategory('ALL');
+  }, [documentId]);
 
   const entitiesQuery = useQuery({
     queryKey: ['analysis', 'entities', documentId],
@@ -497,147 +1323,281 @@ export function EntitiesPage() {
       list.push(entity);
       map.set(entity.type, list);
     }
-    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    return Array.from(map.entries()).sort((a, b) => {
+      const orderA = ENTITY_CATEGORY_META[a[0]]?.order ?? 99;
+      const orderB = ENTITY_CATEGORY_META[b[0]]?.order ?? 99;
+      return orderA !== orderB ? orderA - orderB : a[0].localeCompare(b[0]);
+    });
   }, [entitiesQuery.data]);
+
+  const filteredGroups = useMemo(() => {
+    const q = entityFilter.trim().toLowerCase();
+    return grouped
+      .filter(([type]) => selectedCategory === 'ALL' || type === selectedCategory)
+      .map(([type, rows]) => {
+        if (!q) return [type, rows] as [string, EntityRow[]];
+        const matched = rows.filter(
+          (row) =>
+            row.value.toLowerCase().includes(q) ||
+            (row.normalizedValue && row.normalizedValue.toLowerCase().includes(q)),
+        );
+        return [type, matched] as [string, EntityRow[]];
+      })
+      .filter(([, rows]) => rows.length > 0);
+  }, [grouped, selectedCategory, entityFilter]);
+
+  const totalEntities = entitiesQuery.data?.entities.length ?? 0;
+  const totalPrecedents = precedentsQuery.data?.relationships.length ?? 0;
 
   return (
     <div>
       <PageHeader
         title="Legal entities & precedents"
-        description="Named entities and case references extracted strictly from the judgment text, with their page of origin."
+        description="Key names, provisions, and case references identified from the judgment text, linked to their source pages."
         breadcrumbs={[{ label: 'Analysis' }, { label: 'Legal Entities' }]}
       />
-      <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
-        <SelectionCard
-          documentId={documentId ? [documentId] : []}
-          onChange={(ids) => setDocumentId(ids[ids.length - 1] ?? null)}
-          label="Choose a judgment"
-          hint="Extraction uses the retrieved passages and links each entity to its page."
+
+      <JudgmentSelectBar
+        documentId={documentId}
+        onChange={setDocumentId}
+        fallbackTitle={entitiesQuery.data?.documentTitle ?? precedentsQuery.data?.documentTitle}
+        hint="Choose one processed judgment to inspect its extracted parties, courts, provisions, and cited precedents."
+        actions={
+          documentId && entitiesQuery.data ? (
+            <Badge variant="outline">
+              {quantity(totalEntities, 'entity', 'entities')} • {grouped.length} {grouped.length === 1 ? 'category' : 'categories'}
+            </Badge>
+          ) : undefined
+        }
+      />
+
+      {!documentId ? (
+        <EmptyState
+          title="Select a judgment"
+          description="Use the dropdown above to choose a single processed judgment and inspect its parties, judges, statutes, dates, and case references."
+          icon={<Users className="size-5" />}
         />
+      ) : entitiesQuery.isLoading ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <Skeleton key={index} className="h-36 w-full" />
+          ))}
+        </div>
+      ) : (
+        <Tabs defaultValue="entities" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <TabsList>
+              <TabsTrigger value="entities" className="flex items-center gap-1.5">
+                Entities
+                <span className="text-[11px] tabular-nums text-muted-foreground">({totalEntities})</span>
+              </TabsTrigger>
+              <TabsTrigger value="precedents" className="flex items-center gap-1.5">
+                Case references
+                <span className="text-[11px] tabular-nums text-muted-foreground">({totalPrecedents})</span>
+              </TabsTrigger>
+            </TabsList>
+          </div>
 
-        <div>
-          {!documentId ? (
-            <EmptyState title="Select a judgment" description="Choose a processed judgment to extract parties, judges, provisions and case references." icon={<Users className="size-5" />} />
-          ) : entitiesQuery.isLoading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton key={index} className="h-24 w-full" />
-              ))}
-            </div>
-          ) : (
-            <Tabs defaultValue="entities">
-              <TabsList>
-                <TabsTrigger value="entities">Entities</TabsTrigger>
-                <TabsTrigger value="precedents">Case references</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="entities" className="mt-3 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[12px] text-muted-foreground">
-                    {entitiesQuery.data?.generated
-                      ? `${entitiesQuery.data.entities.length} entities extracted`
-                      : 'No entities extracted yet'}
-                  </p>
-                  <Button size="sm" variant="outline" onClick={() => extractEntities.mutate()} loading={extractEntities.isPending}>
-                    {entitiesQuery.data?.generated ? <RefreshCw /> : <Network />} {entitiesQuery.data?.generated ? 'Re-extract' : 'Extract entities'}
-                  </Button>
+          <TabsContent value="entities" className="space-y-3">
+            <Card>
+              <CardContent className="space-y-3 p-3.5">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="relative min-w-0 flex-1 sm:max-w-sm">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={entityFilter}
+                      onChange={(event) => setEntityFilter(event.target.value)}
+                      placeholder="Filter entities by name, act, or section..."
+                      className="h-8 pl-8 text-[12.5px]"
+                      aria-label="Filter extracted entities"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[12px] text-muted-foreground">
+                      {totalEntities
+                        ? `${quantity(totalEntities, 'entity', 'entities')} across ${grouped.length} ${grouped.length === 1 ? 'category' : 'categories'}`
+                        : entitiesQuery.data?.generated
+                          ? 'No matching legal entities found'
+                          : 'Preparing entities'}
+                    </span>
+                    <Button size="sm" variant="outline" onClick={() => extractEntities.mutate()} loading={extractEntities.isPending}>
+                      <RefreshCw /> Refresh entities
+                    </Button>
+                  </div>
                 </div>
-                {entitiesQuery.isError ? (
-                  <Alert variant="warning" title="Entities unavailable">
-                    {errorText(entitiesQuery.error, 'Entities could not be loaded from the stored passages.')}
-                  </Alert>
-                ) : grouped.length === 0 ? (
-                  <EmptyState title="No entities yet" description="Run extraction to identify courts, judges, parties, acts and sections." icon={<Users className="size-5" />} />
-                ) : (
-                  grouped.map(([type, rows]) => (
-                    <Card key={type}>
-                      <CardHeader className="flex-row items-center justify-between">
-                        <CardTitle>{type.replace(/_/g, ' ')}</CardTitle>
-                        <Badge variant="outline">{rows.length}</Badge>
-                      </CardHeader>
-                      <CardContent className="p-0">
-                        <ul className="divide-y divide-border">
-                          {rows.map((entity, index) => (
-                            <li key={`${entity.value}-${index}`} className="flex items-center justify-between gap-2 px-4 py-2">
-                              <div className="min-w-0">
-                                <p className="truncate text-[12.5px]">{entity.value}</p>
-                                {entity.normalizedValue && entity.normalizedValue !== entity.value ? (
-                                  <p className="truncate text-[10.5px] text-muted-foreground">Normalised: {entity.normalizedValue}</p>
-                                ) : null}
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                {entity.confidence !== null ? <Badge variant="default">{Math.round((entity.confidence ?? 0) * 100)}%</Badge> : null}
-                                {entity.pageNumber ? (
-                                  <Button variant="ghost" size="icon-sm" aria-label="Open source page" onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${entity.pageNumber}`)}>
-                                    <ExternalLink />
-                                  </Button>
-                                ) : null}
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      </CardContent>
-                    </Card>
-                  ))
-                )}
-              </TabsContent>
 
-              <TabsContent value="precedents" className="mt-3 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[12px] text-muted-foreground">
-                    {precedentsQuery.data?.relationships.length ?? 0} case reference(s) extracted
-                  </p>
-                  <Button size="sm" variant="outline" onClick={() => extractPrecedents.mutate()} loading={extractPrecedents.isPending}>
-                    <Scale /> Extract case references
-                  </Button>
-                </div>
-                {precedentsQuery.isError ? (
-                  <Alert variant="warning" title="Precedent analysis unavailable">
-                    {errorText(precedentsQuery.error, 'Case references could not be loaded from the stored passages.')}
-                  </Alert>
-                ) : (precedentsQuery.data?.relationships.length ?? 0) === 0 ? (
-                  <EmptyState
-                    title="No case references found"
-                    description="Extraction lists cases mentioned in the judgment text and links them to judgments already in your library."
-                    icon={<Landmark className="size-5" />}
-                  />
-                ) : (
-                  <>
-                    <div className="space-y-2">
-                      {precedentsQuery.data?.relationships.map((item) => (
-                        <Card key={item.id} className="p-3">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="text-[13px] font-medium">{item.citedCaseName}</p>
-                              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                {item.relationshipType} · Page {item.pageNumber ?? 'n/a'}
-                                {item.linkedDocumentTitle ? ` · In library: ${item.linkedDocumentTitle}` : ' · Not in your library'}
-                              </p>
+                {grouped.length > 1 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory('ALL')}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors',
+                        selectedCategory === 'ALL'
+                          ? 'border-primary/40 bg-primary/10 text-primary'
+                          : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground',
+                      )}
+                    >
+                      All ({totalEntities})
+                    </button>
+                    {grouped.map(([type, rows]) => (
+                      <button
+                        key={`pill-${type}`}
+                        type="button"
+                        onClick={() => setSelectedCategory(type)}
+                        className={cn(
+                          'rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors',
+                          selectedCategory === type
+                            ? 'border-primary/40 bg-primary/10 text-primary'
+                            : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground',
+                        )}
+                      >
+                        {entityCategoryLabel(type)} ({rows.length})
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+
+            {entitiesQuery.isError ? (
+              <Alert variant="warning" title="Entities unavailable">
+                {errorText(entitiesQuery.error, 'Entities could not be loaded from the stored passages.')}
+              </Alert>
+            ) : grouped.length === 0 ? (
+              <EmptyState
+                title="No entities found"
+                description="No courts, judges, parties, statutes, or dates matched in the stored passages. Try refreshing if this judgment was recently updated."
+                icon={<Users className="size-5" />}
+              />
+            ) : filteredGroups.length === 0 ? (
+              <EmptyState
+                title="No matching entities"
+                description="Clear the filter or switch categories to see all extracted entities."
+                icon={<Search className="size-5" />}
+              />
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {filteredGroups.map(([type, rows]) => (
+                  <Card key={type} className="overflow-hidden">
+                    <CardHeader className="flex-row items-center justify-between gap-2 border-b border-border/60 bg-muted/20 py-3">
+                      <div className="flex items-center gap-2">
+                        <span className="flex size-6 items-center justify-center rounded-md bg-primary/10">
+                          {entityCategoryIcon(type)}
+                        </span>
+                        <CardTitle>{entityCategoryLabel(type)}</CardTitle>
+                      </div>
+                      <Badge variant="outline">{rows.length}</Badge>
+                    </CardHeader>
+                    <CardContent className="p-0">
+                      <ul className="divide-y divide-border">
+                        {rows.map((entity, index) => (
+                          <li key={`${entity.value}-${index}`} className="flex items-start justify-between gap-3 px-4 py-2.5">
+                            <div className="min-w-0 flex-1">
+                              <p className="break-words text-[12.5px] font-medium leading-snug text-foreground">{entity.value}</p>
+                              {entity.normalizedValue && entity.normalizedValue.trim() !== entity.value.trim() ? (
+                                <p className="mt-0.5 text-[11px] text-muted-foreground">{entity.normalizedValue}</p>
+                              ) : null}
                             </div>
-                            {item.linkedDocumentId ? (
-                              <Button variant="outline" size="sm" asChild>
-                                <Link to={`/judgments/${item.linkedDocumentId}`}>Open judgment</Link>
+                            {entity.pageNumber ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 shrink-0 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                aria-label={`Open page ${entity.pageNumber}`}
+                                onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${entity.pageNumber}`)}
+                              >
+                                <span>Page {entity.pageNumber}</span>
+                                <ExternalLink className="size-3" />
                               </Button>
                             ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="precedents" className="space-y-3">
+            <Card>
+              <CardContent className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+                <p className="text-[12px] text-muted-foreground">
+                  {quantity(totalPrecedents, 'case reference')} extracted from this judgment
+                </p>
+                <Button size="sm" variant="outline" onClick={() => extractPrecedents.mutate()} loading={extractPrecedents.isPending}>
+                  <Scale /> Extract case references
+                </Button>
+              </CardContent>
+            </Card>
+            {precedentsQuery.isError ? (
+              <Alert variant="warning" title="Precedent analysis unavailable">
+                {errorText(precedentsQuery.error, 'Case references could not be loaded from the stored passages.')}
+              </Alert>
+            ) : totalPrecedents === 0 ? (
+              <EmptyState
+                title="No case references found"
+                description="Extraction lists cases mentioned in the judgment text and links them to judgments already in your library."
+                icon={<Landmark className="size-5" />}
+              />
+            ) : (
+              <>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {precedentsQuery.data?.relationships.map((item) => (
+                    <Card key={item.id} className="flex flex-col justify-between gap-3 p-4">
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <p className="min-w-0 flex-1 break-words text-[13px] font-semibold leading-snug text-foreground">
+                            {item.citedCaseName}
+                          </p>
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <Badge variant="outline">{titleCase(item.relationshipType)}</Badge>
+                            <Badge variant={item.linkedDocumentId ? 'success' : 'outline'} dot={Boolean(item.linkedDocumentId)}>
+                              {item.linkedDocumentId ? 'In library' : 'External citation'}
+                            </Badge>
                           </div>
-                          {item.evidenceExcerpt ? (
-                            <p className="mt-2 line-clamp-4 border-l-2 border-border pl-2 text-[11.5px] leading-relaxed text-muted-foreground">
-                              {item.evidenceExcerpt}
-                            </p>
-                          ) : null}
-                        </Card>
-                      ))}
-                    </div>
-                    {precedentsQuery.data?.disclaimer ? (
-                      <p className="text-[10.5px] text-muted-foreground">{precedentsQuery.data.disclaimer}</p>
-                    ) : null}
-                  </>
-                )}
-              </TabsContent>
-            </Tabs>
-          )}
-        </div>
-      </div>
+                        </div>
+                        {item.linkedDocumentTitle ? (
+                          <p className="text-[11.5px] text-primary">Matched judgment: {item.linkedDocumentTitle}</p>
+                        ) : null}
+                        {item.evidenceExcerpt ? (
+                          <p className="line-clamp-4 rounded-r border-l-2 border-primary/30 bg-muted/25 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                            {item.evidenceExcerpt}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                        {item.pageNumber ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 gap-1 px-2 text-[11px]"
+                            onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${item.pageNumber}`)}
+                          >
+                            Page {item.pageNumber} <ExternalLink className="size-3" />
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">Page n/a</span>
+                        )}
+                        {item.linkedDocumentId ? (
+                          <Button variant="outline" size="sm" className="h-7 px-2.5 text-[11px]" asChild>
+                            <Link to={`/judgments/${item.linkedDocumentId}`}>Open judgment</Link>
+                          </Button>
+                        ) : null}
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+                {precedentsQuery.data?.disclaimer ? (
+                  <p className="text-[10.5px] text-muted-foreground">{precedentsQuery.data.disclaimer}</p>
+                ) : null}
+              </>
+            )}
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
   );
 }
@@ -661,6 +1621,15 @@ interface TimelineResponse {
 export function TimelinePage() {
   const { documentId, setDocumentId } = useInitialDocument();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [eventFilter, setEventFilter] = useState('');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [expandedContextKey, setExpandedContextKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEventFilter('');
+    setExpandedContextKey(null);
+  }, [documentId]);
 
   const timelineQuery = useQuery({
     queryKey: ['analysis', 'timeline', documentId],
@@ -671,12 +1640,36 @@ export function TimelinePage() {
 
   const extract = useMutation({
     mutationFn: () => api<TimelineResponse>('/analysis/timeline', { method: 'POST', json: { documentId } }),
-    onSuccess: () => {
-      timelineQuery.refetch();
-      notify.success('Timeline extracted');
+    onSuccess: (data) => {
+      queryClient.setQueryData(['analysis', 'timeline', documentId], data);
+      notify.success('Timeline updated');
     },
     onError: (err: Error) => notify.error(err),
   });
+
+  const events = timelineQuery.data?.events ?? [];
+  const filteredEvents = useMemo(() => {
+    const q = eventFilter.trim().toLowerCase();
+    const list = q
+      ? events.filter(
+          (event) =>
+            event.description.toLowerCase().includes(q) ||
+            (event.dateText && event.dateText.toLowerCase().includes(q)) ||
+            formatTimelineDate(event.eventDate, event.dateText).toLowerCase().includes(q),
+        )
+      : events;
+    return sortOrder === 'asc' ? list : [...list].reverse();
+  }, [events, eventFilter, sortOrder]);
+
+  const dateSpan = useMemo(() => {
+    const dated = events.filter((e) => e.eventDate);
+    if (dated.length === 0) return null;
+    const first = formatTimelineDate(dated[0]!.eventDate, dated[0]!.dateText);
+    const last = formatTimelineDate(dated[dated.length - 1]!.eventDate, dated[dated.length - 1]!.dateText);
+    return first === last ? first : `${first} – ${last}`;
+  }, [events]);
+
+  const isBuilding = timelineQuery.isLoading || extract.isPending;
 
   return (
     <div>
@@ -685,75 +1678,177 @@ export function TimelinePage() {
         description="Chronology of dates and events stated in the judgment, each linked to the page it appears on."
         breadcrumbs={[{ label: 'Analysis' }, { label: 'Legal Timeline' }]}
       />
-      <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
-        <SelectionCard
-          documentId={documentId ? [documentId] : []}
-          onChange={(ids) => setDocumentId(ids[ids.length - 1] ?? null)}
-          label="Choose a judgment"
-          hint="Dates are taken from the text; unclear dates remain as written."
-        />
 
-        <div>
-          {!documentId ? (
-            <EmptyState title="Select a judgment" description="Choose a processed judgment to build its chronology." icon={<Clock3 className="size-5" />} />
-          ) : timelineQuery.isLoading ? (
-            <Skeleton className="h-64 w-full" />
-          ) : (
-            <Card>
-              <CardHeader className="flex-row items-center justify-between gap-2">
-                <div>
-                  <CardTitle>{timelineQuery.data?.documentTitle ?? 'Judgment'}</CardTitle>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {timelineQuery.data?.events.length ?? 0} dated event(s)
-                  </p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => extract.mutate()} loading={extract.isPending}>
-                  {timelineQuery.data?.generated ? <RefreshCw /> : <ListChecks />} {timelineQuery.data?.generated ? 'Re-extract' : 'Extract timeline'}
-                </Button>
-              </CardHeader>
-              <CardContent>
-                {timelineQuery.isError ? (
-                  <Alert variant="warning" title="Timeline unavailable">
-                    {errorText(timelineQuery.error, 'The timeline could not be loaded from the stored passages.')}
-                  </Alert>
-                ) : (timelineQuery.data?.events.length ?? 0) === 0 ? (
-                  <EmptyState
-                    title="No dated events yet"
-                    description="Extraction lists dates explicitly mentioned in the judgment. Run it to build the chronology."
-                    icon={<Clock3 className="size-5" />}
+      <JudgmentSelectBar
+        documentId={documentId}
+        onChange={setDocumentId}
+        fallbackTitle={timelineQuery.data?.documentTitle}
+        hint="Select a single processed judgment from the dropdown to inspect or rebuild its chronological event timeline."
+        actions={
+          documentId ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => extract.mutate()}
+              loading={extract.isPending}
+              disabled={timelineQuery.isLoading}
+            >
+              {timelineQuery.data?.generated ? <RefreshCw /> : <ListChecks />}{' '}
+              {timelineQuery.data?.generated ? 'Re-extract' : 'Extract timeline'}
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {!documentId ? (
+        <EmptyState
+          title="Select a judgment"
+          description="Choose a single processed judgment from the dropdown above to build its chronological event timeline."
+          icon={<Clock3 className="size-5" />}
+        />
+      ) : isBuilding && !timelineQuery.data ? (
+        <Card>
+          <CardContent className="space-y-4 py-6">
+            <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
+              <Spinner />
+              <span>Extracting chronological events and dates from judgment passages...</span>
+            </div>
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardHeader className="flex-col items-stretch justify-between gap-3 border-b border-border/60 sm:flex-row sm:items-center">
+            <div className="min-w-0">
+              <CardTitle className="truncate">{timelineQuery.data?.documentTitle ?? 'Judgment'}</CardTitle>
+              <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+                {quantity(events.length, 'dated event')} recorded
+                {dateSpan ? ` • ${dateSpan}` : ''}
+              </p>
+            </div>
+            {events.length > 1 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-initial">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={eventFilter}
+                    onChange={(event) => setEventFilter(event.target.value)}
+                    placeholder="Filter events or dates..."
+                    className="h-8 pl-8 pr-7 text-[12px]"
+                    aria-label="Filter timeline events"
                   />
-                ) : (
-                  <ol className="relative space-y-4 border-l border-border pl-5">
-                    {timelineQuery.data?.events.map((event, index) => (
-                      <li key={event.id ?? index} className="relative">
-                        <span className="absolute -left-[25px] top-1 size-2.5 rounded-full border-2 border-card bg-primary" />
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">
-                          {event.eventDate ? formatDate(event.eventDate) : event.dateText ?? 'Date unclear'}
-                        </p>
-                        <p className="mt-0.5 text-[12.5px] leading-relaxed">{event.description}</p>
-                        <div className="mt-1 flex items-center gap-2">
-                          {event.pageNumber ? (
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${event.pageNumber}`)}
-                              className="text-[10.5px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                            >
-                              Page {event.pageNumber}
-                            </button>
-                          ) : null}
-                          {event.dateText && event.eventDate ? (
-                            <span className="text-[10.5px] text-muted-foreground">· “{event.dateText}”</span>
-                          ) : null}
+                  {eventFilter ? (
+                    <button
+                      type="button"
+                      onClick={() => setEventFilter('')}
+                      aria-label="Clear filter"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-[11.5px]"
+                  onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                >
+                  <ArrowUpDown className="size-3.5" />
+                  {sortOrder === 'asc' ? 'Oldest first' : 'Newest first'}
+                </Button>
+              </div>
+            ) : null}
+          </CardHeader>
+          <CardContent className="pt-5">
+            {timelineQuery.isError ? (
+              <Alert variant="warning" title="Timeline unavailable">
+                {errorText(timelineQuery.error, 'The timeline could not be loaded from the stored passages.')}
+              </Alert>
+            ) : events.length === 0 ? (
+              timelineQuery.data?.generated ? (
+                <EmptyState
+                  title="No dated events found"
+                  description="No explicit calendar dates or dated milestones were identified in the stored judgment text. Click Re-extract above to scan again."
+                  icon={<Clock3 className="size-5" />}
+                />
+              ) : (
+                <EmptyState
+                  title="No dated events yet"
+                  description="Extraction lists dates explicitly mentioned in the judgment. Click Extract timeline above to build the chronology."
+                  icon={<Clock3 className="size-5" />}
+                />
+              )
+            ) : filteredEvents.length === 0 ? (
+              <div className="py-8 text-center">
+                <p className="text-xs text-muted-foreground">No timeline events matched “{eventFilter}”.</p>
+                <Button variant="ghost" size="sm" className="mt-2 h-7 text-xs" onClick={() => setEventFilter('')}>
+                  Clear filter
+                </Button>
+              </div>
+            ) : (
+              <ol className="relative ml-2 space-y-3.5 border-l border-border pl-6">
+                {filteredEvents.map((event, index) => {
+                  const rowKey = event.id ?? `${event.eventDate ?? event.dateText ?? 'ev'}-${index}`;
+                  const displayDate = formatTimelineDate(event.eventDate, event.dateText);
+                  const contextOpen = expandedContextKey === rowKey;
+                  return (
+                    <li key={rowKey} className="relative">
+                      <span className="absolute -left-[29px] top-4 size-2.5 rounded-full border-2 border-card bg-primary" />
+                      <div className="rounded-lg border border-border bg-muted/20 p-3.5 transition-colors hover:border-border/80 hover:bg-muted/30">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-foreground">
+                              <Calendar className="size-3.5 text-primary" />
+                              {displayDate}
+                            </span>
+                            {!event.eventDate && event.dateText ? (
+                              <span className="text-[11px] text-muted-foreground">({event.dateText})</span>
+                            ) : null}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {event.sourceExcerpt ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                onClick={() => setExpandedContextKey(contextOpen ? null : rowKey)}
+                              >
+                                Source
+                                <ChevronDown className={cn('size-3 transition-transform', contextOpen && 'rotate-180')} />
+                              </Button>
+                            ) : null}
+                            {event.pageNumber ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-7 gap-1 px-2 text-[11px]"
+                                onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${event.pageNumber}`)}
+                              >
+                                Page {event.pageNumber} <ExternalLink className="size-3" />
+                              </Button>
+                            ) : null}
+                          </div>
                         </div>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      </div>
+                        <p className="mt-1.5 break-words text-[13px] leading-relaxed text-foreground">{event.description}</p>
+                        {event.sourceExcerpt && contextOpen ? (
+                          <p className="mt-2.5 rounded-r border-l-2 border-primary/40 bg-card/70 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
+                            {event.sourceExcerpt}
+                          </p>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+      )}
       <p className="mt-3 flex items-center gap-1 text-[10.5px] text-muted-foreground">
         <Search className="size-3" /> Timeline entries are extracted from the judgment text, not inferred from external sources.
       </p>

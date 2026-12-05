@@ -9,6 +9,7 @@ import {
   ResetPasswordPage,
   TwoFactorPage,
   VerifyEmailPage,
+  VerifyPendingPage,
 } from '@/pages/auth/AuthPages';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { JudgmentsPage } from '@/pages/judgments/JudgmentsPage';
@@ -32,7 +33,10 @@ export default function App() {
       <Route path="/auth/register" element={<RegisterPage />} />
       <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/auth/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/auth/verify-pending" element={<VerifyPendingPage />} />
       <Route path="/auth/two-factor" element={<TwoFactorPage />} />
       <Route path="/auth/callback" element={<OAuthCallbackPage />} />
 

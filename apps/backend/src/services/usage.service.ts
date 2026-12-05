@@ -15,10 +15,9 @@ export async function assertTokenBudget(userId: string): Promise<void> {
   const used = aggregate._sum.totalTokens ?? 0;
   if (used >= env.AI_DAILY_TOKEN_LIMIT) {
     throw new AppError(
-      `Daily AI token limit reached (${used.toLocaleString()} of ${env.AI_DAILY_TOKEN_LIMIT.toLocaleString()} tokens). It resets at midnight UTC, or an administrator can raise the limit.`,
+      'Daily usage limit reached. It resets at midnight UTC, or an administrator can raise the limit.',
       429,
       'AI_TOKEN_LIMIT_REACHED',
-      { used, limit: env.AI_DAILY_TOKEN_LIMIT },
     );
   }
 }

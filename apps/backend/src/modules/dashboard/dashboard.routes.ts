@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../utils/http';
-import { authenticate, currentUser } from '../../middleware/auth';
+import { authenticate, currentUser, requireVerified } from '../../middleware/auth';
 import { getDashboard } from './dashboard.service';
 
 export const dashboardRouter = Router();
-dashboardRouter.use(authenticate);
+dashboardRouter.use(authenticate, requireVerified);
 
 dashboardRouter.get(
   '/',

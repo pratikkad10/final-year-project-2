@@ -321,8 +321,39 @@ export const openApiDocument = {
     '/analysis/compare': {
       post: {
         tags: ['Analysis'],
-        summary: 'Compare two to four judgments',
+        summary: 'Compare two to four judgments and persist the result in comparison history',
         responses: { '200': { description: 'Structured comparison with citations' } },
+      },
+    },
+    '/analysis/comparisons': {
+      get: {
+        tags: ['Analysis'],
+        summary: 'List saved judgment comparison history',
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20 } },
+          { name: 'query', in: 'query', schema: { type: 'string' } },
+        ],
+        responses: { '200': { description: 'Paginated comparison history' } },
+      },
+      delete: {
+        tags: ['Analysis'],
+        summary: 'Clear all saved comparisons for the signed-in user',
+        responses: { '200': { description: 'Deleted comparison count' } },
+      },
+    },
+    '/analysis/comparisons/{id}': {
+      get: {
+        tags: ['Analysis'],
+        summary: 'Retrieve a saved judgment comparison',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '200': { description: 'Saved comparison detail' }, '404': { description: 'Not found' } },
+      },
+      delete: {
+        tags: ['Analysis'],
+        summary: 'Delete a saved judgment comparison',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { '204': { description: 'Deleted' }, '404': { description: 'Not found' } },
       },
     },
     '/analysis/entities': {

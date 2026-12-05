@@ -4,9 +4,9 @@ import { AlertTriangle, CheckCircle2, Clock, ListChecks, Loader2, RotateCcw, Squ
 import { notify } from '@/lib/notify';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { relativeTime } from '@/lib/utils';
+import { relativeTime, friendlyProcessingStage } from '@/lib/utils';
 import type { DocumentSummary, Paginated } from '@/types/api';
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Progress, Skeleton, StatusBadge } from '@/components/ui/card';
+import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader, Progress, Skeleton, StatusBadge } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 const ACTIVE_STATUSES = 'QUEUED,PROCESSING,PENDING,UPLOADED,FAILED,OCR_REQUIRED';
@@ -50,11 +50,11 @@ export function ProcessingPage() {
     <div>
       <PageHeader
         title="Processing status"
-        description="Live state of the extraction, chunking, embedding and indexing pipeline. This page refreshes every five seconds."
+        description="Track judgments currently being prepared for search and analysis. This page refreshes automatically every five seconds."
         breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Processing Status' }]}
         actions={
           <>
-            <Badge variant={isFetching ? 'warning' : 'success'}>{isFetching ? 'Refreshing' : 'Live'}</Badge>
+            <Badge variant={isFetching ? 'warning' : 'success'} dot>{isFetching ? 'Refreshing' : 'Live'}</Badge>
             <Button variant="outline" size="sm" onClick={() => void refetch()}>
               <RotateCcw /> Refresh now
             </Button>
@@ -69,8 +69,8 @@ export function ProcessingPage() {
         {[
           { label: 'Active', value: counts.active, icon: <Loader2 className={counts.active ? 'size-4 animate-spin' : 'size-4'} />, tone: 'text-primary' },
           { label: 'Pending upload', value: counts.pending, icon: <Clock className="size-4" />, tone: 'text-muted-foreground' },
-          { label: 'Failed', value: counts.failed, icon: <AlertTriangle className="size-4" />, tone: 'text-destructive' },
-          { label: 'OCR required', value: counts.ocr, icon: <ListChecks className="size-4" />, tone: 'text-amber-600' },
+          { label: 'Needs attention', value: counts.failed, icon: <AlertTriangle className="size-4" />, tone: 'text-destructive' },
+          { label: 'Scanned PDF', value: counts.ocr, icon: <ListChecks className="size-4" />, tone: 'text-amber-600' },
         ].map((stat) => (
           <Card key={stat.label}>
             <CardContent className="flex items-center gap-3">
@@ -100,8 +100,8 @@ export function ProcessingPage() {
         ) : items.length === 0 ? (
           <div className="p-4">
             <EmptyState
-              title="Nothing in the queue"
-              description="All uploaded judgments have finished processing. New uploads will appear here automatically."
+              title="All judgments are ready"
+              description="All uploaded judgments are ready to read, search, and analyse. New uploads will appear here while being prepared."
               icon={<CheckCircle2 className="size-5" />}
               action={
                 <Button size="sm" asChild>
@@ -130,17 +130,21 @@ export function ProcessingPage() {
                 return (
                   <TableRow key={doc.id}>
                     <TableCell className="max-w-[260px]">
-                      <Link to={`/judgments/${doc.id}`} className="truncate font-medium hover:underline">
+                      <Link
+                        to={`/judgments/${doc.id}`}
+                        title={doc.title}
+                        className="block truncate font-medium hover:underline"
+                      >
                         {doc.title}
                       </Link>
-                      <p className="text-[11px] text-muted-foreground">{doc.originalFileName}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">{doc.originalFileName}</p>
                     </TableCell>
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
                     <TableCell className="text-[11.5px] text-muted-foreground">
-                      {job ? job.stage.replace(/_/g, ' ') : '—'}
-                      {job?.attempts ? ` · attempt ${job.attempts}` : ''}
+                      {job ? friendlyProcessingStage(job.stage) : '-'}
+                      {job?.attempts && job.attempts > 1 ? `, retry ${job.attempts}` : ''}
                     </TableCell>
                     <TableCell>
                       <Progress value={job?.progress ?? 0} />
@@ -152,7 +156,7 @@ export function ProcessingPage() {
                           {doc.processingError}
                         </span>
                       ) : (
-                        <span className="text-muted-foreground">—</span>
+                        <span className="text-muted-foreground">-</span>
                       )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-[11px] text-muted-foreground">
@@ -170,7 +174,7 @@ export function ProcessingPage() {
                           </Button>
                         )}
                         <Button variant="ghost" size="sm" asChild>
-                          <Link to={`/judgments/${doc.id}?tab=processing`}>Logs</Link>
+                          <Link to={`/judgments/${doc.id}?tab=processing`}>Details</Link>
                         </Button>
                       </div>
                     </TableCell>
@@ -180,31 +184,6 @@ export function ProcessingPage() {
             </TableBody>
           </Table>
         )}
-      </Card>
-
-      <Card className="mt-4">
-        <CardHeader>
-          <CardTitle>Pipeline stages</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-2 text-[11.5px] text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              ['Validation', 'PDF signature, corruption and password checks'],
-              ['Extraction', 'PyMuPDF page text with pdfplumber fallback'],
-              ['OCR', 'Only if enabled; scanned pages are never silently skipped'],
-              ['Cleaning & mapping', 'Page and paragraph references preserved'],
-              ['Metadata', 'Court, case number, judges, acts and sections'],
-              ['Chunking', 'Paragraph-aware passages within a single page'],
-              ['Embeddings', 'Hosted model, 1536 dimensions, validated'],
-              ['Indexing', 'pgvector HNSW and full-text indexes'],
-            ].map(([title, detail]) => (
-              <div key={title} className="rounded-md border border-border p-2.5">
-                <p className="font-medium text-foreground">{title}</p>
-                <p className="mt-0.5 leading-relaxed">{detail}</p>
-              </div>
-            ))}
-          </div>
-        </CardContent>
       </Card>
     </div>
   );

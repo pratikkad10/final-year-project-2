@@ -14,15 +14,14 @@ import {
   Play,
   RotateCcw,
   Save,
-  ShieldCheck,
   Square,
   Tags,
   Users,
 } from 'lucide-react';
 import { notify } from '@/lib/notify';
-import { api } from '@/lib/api';
+import { api, apiBlob } from '@/lib/api';
 import { errorText, safeDetail } from '@/lib/errors';
-import { formatBytes, formatDate, formatDateTime, truncate } from '@/lib/utils';
+import { downloadBlob, formatBytes, formatDate, formatDateTime, friendlyProcessingStage, titleCase, truncate } from '@/lib/utils';
 import type { CitationItem, DocumentDetail, SummaryResponse, Tag } from '@/types/api';
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, LoadingBlock, PageHeader, Progress, Skeleton, StatusBadge } from '@/components/ui/card';
 import { PaginationBar } from '@/components/ui/table';
@@ -59,25 +58,30 @@ export function JudgmentDetailPage() {
     },
   });
 
-  const { data: file } = useQuery({
+  const {
+    data: fileBlob,
+    isError: fileError,
+    refetch: refetchFile,
+  } = useQuery({
     queryKey: ['document', id, 'file'],
-    queryFn: () => api<{ url: string; fileName: string }>(`/documents/${id}/file`),
+    queryFn: () => apiBlob(`/documents/${id}/download?inline=true`),
     enabled: Boolean(id) && tab === 'document',
+    staleTime: 5 * 60 * 1000,
   });
 
   const { data: pages, isLoading: pagesLoading } = useQuery({
     queryKey: ['document', id, 'pages', textPage],
     queryFn: () => api<{ items: Array<{ pageNumber: number; text: string; charCount: number; needsOcr: boolean }> }>(`/documents/${id}/pages?pageNumber=${textPage}`),
-    enabled: Boolean(id) && tab === 'text' && doc?.status === 'PROCESSED',
+    enabled: Boolean(id) && tab === 'text' && (doc?.status === 'PROCESSED' || (doc?.status === 'ARCHIVED' && Boolean(doc?.processedAt))),
   });
 
   const { data: chunks } = useQuery({
     queryKey: ['document', id, 'chunks', chunkPage],
     queryFn: () =>
-      api<{ items: Array<{ id: string; pageNumber: number; paragraphIndex: number | null; chunkIndex: number; text: string; tokenCount: number }>; pagination: unknown }>(
+      api<{ items: Array<{ id: string; pageNumber: number; paragraphIndex: number | null; chunkIndex: number; text: string }>; pagination: unknown }>(
         `/documents/${id}/chunks?page=${chunkPage}&limit=25`,
       ),
-    enabled: Boolean(id) && tab === 'passages' && doc?.status === 'PROCESSED',
+    enabled: Boolean(id) && tab === 'passages' && (doc?.status === 'PROCESSED' || (doc?.status === 'ARCHIVED' && Boolean(doc?.processedAt))),
   });
 
   const setTab = (value: string) => {
@@ -140,10 +144,10 @@ export function JudgmentDetailPage() {
 
   const download = async () => {
     try {
-      const result = await api<{ url: string }>(`/documents/${id}/file`);
-      window.open(result.url, '_blank', 'noopener');
+      const blob = fileBlob ?? (await apiBlob(`/documents/${id}/download`));
+      downloadBlob(blob, doc?.originalFileName ?? 'judgment.pdf');
     } catch (err) {
-      notify.error(err, 'Download link unavailable');
+      notify.error(err, 'Could not download judgment');
     }
   };
 
@@ -182,7 +186,7 @@ export function JudgmentDetailPage() {
         description={
           [doc.metadata?.court, doc.metadata?.caseNumber, doc.metadata?.decisionDate ? `Decided ${formatDate(doc.metadata.decisionDate)}` : null]
             .filter(Boolean)
-            .join(' · ') || 'Metadata is extracted after processing and can be corrected.'
+            .join(', ') || 'Metadata is extracted after processing and can be corrected.'
         }
         actions={
           <>
@@ -219,16 +223,15 @@ export function JudgmentDetailPage() {
       ) : null}
       {doc.status === 'OCR_REQUIRED' ? (
         <div className="mb-4">
-          <Alert variant="warning" title="OCR is required">
-            {doc.processingError ?? 'This PDF contains scanned pages without a text layer.'} Enable OCR on the
-            deployment (OCR_ENABLED=true with an OCR provider) and retry.
+          <Alert variant="warning" title="Scanned PDF detected">
+            {doc.processingError ?? 'This PDF appears to consist of scanned page images rather than selectable text.'} Upload a text-based PDF or ask an administrator to enable scanned-document text recognition.
           </Alert>
         </div>
       ) : null}
       {doc.status === 'PROCESSING' || doc.status === 'QUEUED' ? (
         <div className="mb-4">
           <Alert variant="info" title="Processing in progress">
-            {doc.latestJob ? `${doc.latestJob.stage.replace(/_/g, ' ').toLowerCase()} · ${doc.latestJob.progress}% complete` : 'Queued'}
+            {doc.latestJob ? `${doc.latestJob.stage.replace(/_/g, ' ').toLowerCase()}, ${doc.latestJob.progress}% complete` : 'Queued'}
             . This page refreshes automatically.
           </Alert>
         </div>
@@ -254,8 +257,22 @@ export function JudgmentDetailPage() {
                 <p className="line-clamp-4">{highlight}</p>
               </Alert>
             ) : null}
-            {file ? (
-              <PdfViewer url={file.url} page={page} onPageChange={setPage} highlight={highlight} fileName={file.fileName} />
+            {fileBlob ? (
+              <PdfViewer
+                blob={fileBlob}
+                page={page}
+                onPageChange={setPage}
+                highlight={highlight}
+                fileName={doc.originalFileName}
+                onDownload={() => void download()}
+              />
+            ) : fileError ? (
+              <Alert variant="danger" title="PDF unavailable">
+                This document could not be loaded.{' '}
+                <button type="button" className="underline" onClick={() => void refetchFile()}>
+                  Retry
+                </button>
+              </Alert>
             ) : (
               <LoadingBlock label="Preparing secure document access" />
             )}
@@ -283,8 +300,8 @@ export function JudgmentDetailPage() {
                 pages.items.map((item) => (
                   <div key={item.pageNumber}>
                     {item.needsOcr ? (
-                      <Alert variant="warning" title="This page has no reliable text layer">
-                        OCR was not applied to this page.
+                      <Alert variant="warning" title="This page contains a scanned image">
+                        Selectable text could not be read automatically from this page.
                       </Alert>
                     ) : null}
                     <pre className="mt-2 max-h-[60vh] overflow-auto whitespace-pre-wrap font-sans text-[13px] leading-relaxed text-foreground">
@@ -292,7 +309,7 @@ export function JudgmentDetailPage() {
                     </pre>
                   </div>
                 ))
-              ) : doc.status === 'PROCESSED' ? (
+              ) : doc.status === 'PROCESSED' || (doc.status === 'ARCHIVED' && Boolean(doc.processedAt)) ? (
                 <EmptyState title="No stored text for this page" description="Try another page number." />
               ) : (
                 <EmptyState title="Text is available after processing" description="This judgment has not finished processing yet." />
@@ -314,7 +331,6 @@ export function JudgmentDetailPage() {
                       <Badge variant="outline">Page {chunk.pageNumber}</Badge>
                       {chunk.paragraphIndex ? <Badge variant="outline">Paragraph {chunk.paragraphIndex}</Badge> : null}
                       <span>Passage #{chunk.chunkIndex + 1}</span>
-                      <span>{chunk.tokenCount} tokens</span>
                     </div>
                     <p className="text-[12.5px] leading-relaxed">{truncate(chunk.text, 500)}</p>
                   </div>
@@ -345,9 +361,11 @@ export function JudgmentDetailPage() {
                   <div key={job.id} className="rounded-md border border-border">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
                       <div className="flex items-center gap-2">
-                        <Badge variant={job.status === 'COMPLETED' ? 'success' : job.status === 'FAILED' ? 'danger' : 'warning'}>{job.status}</Badge>
-                        <span className="text-[12px] text-muted-foreground">{job.stage.replace(/_/g, ' ')}</span>
-                        <span className="text-[11px] text-muted-foreground">attempt {job.attempts}</span>
+                        <Badge variant={job.status === 'COMPLETED' ? 'success' : job.status === 'FAILED' ? 'danger' : 'warning'} dot>
+                          {titleCase(job.status)}
+                        </Badge>
+                        <span className="text-[12px] text-muted-foreground">{friendlyProcessingStage(job.stage)}</span>
+                        {job.attempts > 1 ? <span className="text-[11px] text-muted-foreground">retry {job.attempts}</span> : null}
                       </div>
                       <span className="text-[11px] text-muted-foreground">{formatDateTime(job.createdAt)}</span>
                     </div>
@@ -434,25 +452,25 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
   });
 
   const citations = useMemo(() => summary?.citations ?? [], [summary]);
-  const processed = doc.status === 'PROCESSED';
+  const processed = doc.status === 'PROCESSED' || (doc.status === 'ARCHIVED' && Boolean(doc.processedAt));
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1.7fr_1fr]">
       <div className="space-y-4">
         <Card>
           <CardHeader className="flex-row items-center justify-between">
-            <CardTitle>AI summary</CardTitle>
+            <CardTitle>Case summary</CardTitle>
             <Button size="sm" variant="outline" onClick={() => generate.mutate()} loading={generate.isPending} disabled={!processed}>
               {summary ? <RotateCcw /> : <Play />} {summary ? 'Regenerate' : 'Generate summary'}
             </Button>
           </CardHeader>
           <CardContent>
             {!processed ? (
-              <EmptyState title="Available after processing" description="The judgment must be extracted and embedded first." />
+              <EmptyState title="Available once ready" description="This judgment is still being prepared." />
             ) : !summary ? (
               <EmptyState
                 title="No summary generated yet"
-                description="Generate a structured summary covering facts, issues, arguments, reasoning and the decision — with verified citations."
+                description="Generate a structured summary covering facts, issues, arguments, reasoning, and the decision with verified citations."
                 action={
                   <Button size="sm" onClick={() => generate.mutate()} loading={generate.isPending}>
                     Generate summary
@@ -461,19 +479,11 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
               />
             ) : (
               <div className="space-y-4">
-                {summary.insufficientEvidence ? (
-                  <Alert variant="warning" title="Limited evidence">
-                    The generated summary could not be tied to verified passages. Treat it with caution and read the
-                    judgment.
-                  </Alert>
-                ) : null}
-                <div className="flex flex-wrap gap-1.5">
-                  <Badge variant="outline">Provider: {summary.provider}</Badge>
-                  <Badge variant="outline">Model: {summary.model}</Badge>
-                  <Badge variant="success">
-                    <ShieldCheck className="size-3" /> {citations.length} verified citations
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Badge variant="success" dot>
+                    {citations.length} verified citations
                   </Badge>
-                  <Badge variant="default">{formatDateTime(summary.generatedAt)}</Badge>
+                  <span className="text-[11px] text-muted-foreground">Generated {formatDateTime(summary.generatedAt)}</span>
                 </div>
                 {[
                   ['Case overview', summary.caseOverview],
@@ -493,7 +503,9 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
                     <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Legal issues</h3>
                     <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px]">
                       {summary.legalIssues.map((issue, index) => (
-                        <li key={index}>{issue}</li>
+                        <li key={index}>
+                          <AnswerMarkdown content={issue} citations={citations} onCitationClick={(citation) => onOpenCitation(citation)} />
+                        </li>
                       ))}
                     </ul>
                   </section>
@@ -503,7 +515,9 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
                     <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Important observations</h3>
                     <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px]">
                       {summary.observations.map((item, index) => (
-                        <li key={index}>{item}</li>
+                        <li key={index}>
+                          <AnswerMarkdown content={item} citations={citations} onCitationClick={(citation) => onOpenCitation(citation)} />
+                        </li>
                       ))}
                     </ul>
                   </section>
@@ -513,7 +527,7 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
                     <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Provisions</h3>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       {summary.provisions.map((provision) => (
-                        <Badge key={provision} variant="primary">
+                        <Badge key={provision} variant="outline">
                           {provision}
                         </Badge>
                       ))}
@@ -537,7 +551,7 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
                   <Link to={`/judgments/${related.id}`} className="block px-5 py-2.5 hover:bg-muted/40">
                     <p className="truncate text-[12.5px] font-medium">{related.title}</p>
                     <p className="text-[11px] text-muted-foreground">
-                      {related.metadata?.court ?? 'Court not recorded'} · {formatDate(related.metadata?.decisionDate)}
+                      {related.metadata?.court ?? 'Court not recorded'}, {formatDate(related.metadata?.decisionDate)}
                     </p>
                   </Link>
                 </li>
@@ -585,7 +599,7 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
                 <p className="text-muted-foreground">Tags</p>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {doc.tags.map((tag) => (
-                    <Badge key={tag.id} variant="primary">
+                    <Badge key={tag.id} variant="default">
                       {tag.name}
                     </Badge>
                   ))}
@@ -593,9 +607,7 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
               </div>
             ) : null}
             <p className="pt-1 text-[10.5px] leading-relaxed text-muted-foreground">
-              {doc.metadata?.extractionProvider
-                ? `Extracted by ${doc.metadata.extractionProvider}. Correct any field with “Edit metadata”.`
-                : 'Metadata is extracted from the judgment text during processing.'}
+              Automatically detected from the judgment text. Use “Edit metadata” to make corrections.
             </p>
           </CardContent>
         </Card>
@@ -615,7 +627,7 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Pages</span>
-              <span>{doc.pageCount || '—'}</span>
+              <span>{doc.pageCount || '-'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Passages</span>
@@ -627,7 +639,7 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Processed</span>
-              <span>{doc.processedAt ? formatDateTime(doc.processedAt) : '—'}</span>
+              <span>{doc.processedAt ? formatDateTime(doc.processedAt) : '-'}</span>
             </div>
             {doc.metadata?.decisionDate ? (
               <div className="flex justify-between">
@@ -786,7 +798,7 @@ function EditMetadataDialog({ open, onOpenChange, doc }: { open: boolean; onOpen
                 }
               />
             ))}
-            {!tags?.items.length ? <p className="text-[11px] text-muted-foreground">No tags yet — create one below.</p> : null}
+            {!tags?.items.length ? <p className="text-[11px] text-muted-foreground">No tags yet. Create one below.</p> : null}
           </div>
           <div className="mt-2 flex gap-2">
             <Input value={newTag} onChange={(event) => setNewTag(event.target.value)} placeholder="Create a new tag" className="max-w-xs" />

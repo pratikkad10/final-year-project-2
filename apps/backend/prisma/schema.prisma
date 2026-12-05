@@ -182,6 +182,7 @@ model User {
   notifications            Notification[]
   auditLogs                AuditLog[]                @relation("AuditActor")
   searchQueries            SearchQuery[]
+  judgmentComparisons      JudgmentComparison[]
   aiUsageLogs              AIUsageLog[]
 
   @@index([organizationId])
@@ -847,4 +848,23 @@ model SearchQuery {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+model JudgmentComparison {
+  id                   String   @id @default(uuid()) @db.Uuid
+  ownerId              String   @db.Uuid
+  title                String
+  focus                String?
+  documentIds          String[] @default([]) @db.Uuid
+  documentTitles       String[] @default([])
+  comparison           Json
+  citations            Json     @default("[]")
+  insufficientEvidence Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, updatedAt])
+  @@index([ownerId, createdAt])
 }

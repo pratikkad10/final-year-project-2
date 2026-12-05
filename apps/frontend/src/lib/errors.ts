@@ -190,7 +190,15 @@ export function describeError(input: unknown): FriendlyError | null {
   if (code === 'INTERNAL_ERROR' || code.startsWith('DB_')) return SERVER;
 
   if (status === 401) return SESSION;
-  if (status === 403) return FORBIDDEN;
+  if (status === 403) {
+    if (code === 'EMAIL_NOT_VERIFIED') {
+      return {
+        title: 'Email verification required',
+        description: 'Verify your email address before accessing your workspace.',
+      };
+    }
+    return FORBIDDEN;
+  }
   if (status === 404) return { ...NOT_FOUND, detail: safeDetail(input) ?? undefined };
   if (status === 409) return { ...CONFLICT, detail: safeDetail(input) ?? undefined };
   if (status === 413) return TOO_LARGE;
