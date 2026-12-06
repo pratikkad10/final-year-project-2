@@ -448,6 +448,93 @@ describe('ComparePage comparison history', () => {
     expect(screen.queryByText('From database')).not.toBeInTheDocument();
     expect(screen.getByText('Section 438 CrPC (2/2)')).toBeInTheDocument();
   });
+
+  it('keeps independent Comparison uploads separate from From library judgments', async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.startsWith('/documents?') && path.includes('scope=COMPARISON')) {
+        return {
+          items: [
+            {
+              id: DOC_A,
+              title: 'Rohan Deshmukh v. State of Karnataka',
+              originalFileName: 'rohan.pdf',
+              fileSize: 1024,
+              mimeType: 'application/pdf',
+              pageCount: 3,
+              status: 'PROCESSED',
+              scope: 'COMPARISON',
+              processingError: null,
+              summary: null,
+              keyIssues: [],
+              decision: null,
+              uploadedAt: '2026-12-05T08:00:00.000Z',
+              processedAt: '2026-12-05T08:05:00.000Z',
+              archivedAt: null,
+              duplicateOfId: null,
+              metadata: null,
+              case: null,
+              tags: [],
+              latestJob: null,
+              chunkCount: 3,
+              pageTextCount: 3,
+            },
+          ],
+          pagination: { total: 1, page: 1, limit: 50, totalPages: 1, hasNext: false, hasPrev: false },
+        };
+      }
+      if (path.startsWith('/documents?') && path.includes('scope=LIBRARY')) {
+        return {
+          items: [
+            {
+              id: DOC_B,
+              title: 'State v. Independent Library Matter',
+              originalFileName: 'library.pdf',
+              fileSize: 1024,
+              mimeType: 'application/pdf',
+              pageCount: 4,
+              status: 'PROCESSED',
+              scope: 'LIBRARY',
+              processingError: null,
+              summary: null,
+              keyIssues: [],
+              decision: null,
+              uploadedAt: '2026-12-05T08:00:00.000Z',
+              processedAt: '2026-12-05T08:05:00.000Z',
+              archivedAt: null,
+              duplicateOfId: null,
+              metadata: null,
+              case: null,
+              tags: [],
+              latestJob: null,
+              chunkCount: 4,
+              pageTextCount: 4,
+            },
+          ],
+          pagination: { total: 1, page: 1, limit: 50, totalPages: 1, hasNext: false, hasPrev: false },
+        };
+      }
+      if (path.startsWith('/analysis/comparisons?')) {
+        return {
+          items: [],
+          pagination: { total: 0, page: 1, limit: 10, totalPages: 0, hasNext: false, hasPrev: false },
+        };
+      }
+      throw new Error(`Unhandled api mock path: ${path}`);
+    });
+
+    renderCompare();
+
+    expect(await screen.findByRole('button', { name: 'Upload PDFs for comparison' }, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Comparison uploads (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'From library (1)' })).toBeInTheDocument();
+    expect(screen.getByText('Rohan Deshmukh v. State of Karnataka')).toBeInTheDocument();
+    expect(screen.queryByText('State v. Independent Library Matter')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'From library (1)' }));
+    expect(await screen.findByText('State v. Independent Library Matter')).toBeInTheDocument();
+    expect(screen.queryByText('Rohan Deshmukh v. State of Karnataka')).not.toBeInTheDocument();
+  });
 });
 
 describe('SummaryPage cached DB load, history, and non-vanishing regeneration', () => {

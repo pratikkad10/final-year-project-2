@@ -347,7 +347,7 @@ export function CollectionsPage() {
               <Plus /> Add judgments
             </Button>
             <Button variant="outline" asChild>
-              <Link to={`/judgments?collectionId=${openCollection?.id ?? ''}`}>Search in library</Link>
+              <Link to={`/judgments?collectionId=${openCollection?.id ?? ''}`}>View in library</Link>
             </Button>
           </DialogFooter>
         </DialogContent>

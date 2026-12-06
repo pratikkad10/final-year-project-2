@@ -20,6 +20,7 @@ export interface RetrievalOptions {
   userId: string;
   query: string;
   documentIds?: string[];
+  scope?: 'LIBRARY' | 'COMPARISON' | 'ANY';
   filters?: RetrievalFilters;
   limit?: number;
   mode?: RetrievalMode;
@@ -170,6 +171,11 @@ function filterSql(options: RetrievalOptions): Prisma.Sql {
     Prisma.sql`d."deletedAt" IS NULL`,
     statusCondition,
   ];
+  if (options.scope === 'COMPARISON') {
+    conditions.push(Prisma.sql`d.scope = 'COMPARISON'::"DocumentScope"`);
+  } else if (options.scope !== 'ANY') {
+    conditions.push(Prisma.sql`d.scope = 'LIBRARY'::"DocumentScope"`);
+  }
 
   if (options.documentIds?.length) {
     conditions.push(Prisma.sql`d.id = ANY(${options.documentIds}::uuid[])`);
@@ -595,6 +601,23 @@ export async function assertOwnedDocuments(
   if (documentIds.length === 0) return [];
   const docs = await prisma.document.findMany({
     where: { id: { in: documentIds }, ownerId: userId, deletedAt: null },
+    select: { id: true, title: true, status: true, processedAt: true },
+  });
+  if (docs.length !== documentIds.length) {
+    const found = new Set(docs.map((d) => d.id));
+    const missing = documentIds.filter((id) => !found.has(id));
+    throw new NotFoundError(`${missing.length} selected document(s) were not found in your library`);
+  }
+  return docs;
+}
+
+export async function assertOwnedLibraryDocuments(
+  userId: string,
+  documentIds: string[],
+): Promise<Array<{ id: string; title: string; status: string; processedAt: Date | null }>> {
+  if (documentIds.length === 0) return [];
+  const docs = await prisma.document.findMany({
+    where: { id: { in: documentIds }, ownerId: userId, scope: 'LIBRARY', deletedAt: null },
     select: { id: true, title: true, status: true, processedAt: true },
   });
   if (docs.length !== documentIds.length) {

@@ -432,6 +432,7 @@ export async function listSummaries(
     isActive: true,
     document: {
       deletedAt: null,
+      scope: 'LIBRARY',
       ...(search ? { title: { contains: search, mode: 'insensitive' } } : {}),
     },
   };
@@ -1647,7 +1648,7 @@ export async function analysePrecedents(userId: string, documentId: string) {
 
   // Link references to documents already in the user's library when names match.
   const library = await prisma.document.findMany({
-    where: { ownerId: userId, deletedAt: null, id: { not: documentId } },
+    where: { ownerId: userId, scope: 'LIBRARY', deletedAt: null, id: { not: documentId } },
     select: { id: true, title: true, metadata: { select: { caseNumber: true } } },
   });
 

@@ -25,6 +25,7 @@ import {
 import {
   chunkQuerySchema,
   documentIdSchema,
+  documentScopeSchema,
   listDocumentsSchema,
   updateDocumentSchema,
 } from './documents.schema';
@@ -44,6 +45,20 @@ const upload = multer({
 
 export const documentsRouter = Router();
 documentsRouter.use(authenticate, requireVerified);
+
+function resolveUploadScope(req: { query: Record<string, unknown>; body?: Record<string, unknown> }) {
+  const raw =
+    typeof req.query.scope === 'string'
+      ? req.query.scope
+      : typeof req.body?.scope === 'string'
+        ? req.body.scope
+        : 'LIBRARY';
+  const parsed = documentScopeSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new ValidationError('Invalid document scope');
+  }
+  return parsed.data;
+}
 
 documentsRouter.get(
   '/',
@@ -69,10 +84,12 @@ documentsRouter.post(
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
     if (!req.file) throw new ValidationError('No PDF file was uploaded');
-    const result = await uploadDocument(user.id, req.file);
+    const scope = resolveUploadScope(req);
+    const result = await uploadDocument(user.id, req.file, { scope });
     await auditFromRequest(req, 'document.uploaded', 'Document', result.document.id, {
       fileName: req.file.originalname,
       fileSize: req.file.size,
+      scope,
     });
     res.status(201).json(result);
   }),
@@ -86,6 +103,7 @@ documentsRouter.post(
     const user = currentUser(req);
     const files = (req.files as Express.Multer.File[] | undefined) ?? [];
     if (files.length === 0) throw new ValidationError('No PDF files were uploaded');
+    const scope = resolveUploadScope(req);
 
     const uploaded: Array<{ id: string; title: string; fileName: string }> = [];
     const duplicates: Array<{ fileName: string; documentId?: string; title?: string; message: string }> = [];
@@ -93,7 +111,7 @@ documentsRouter.post(
 
     for (const file of files) {
       try {
-        const result = await uploadDocument(user.id, file);
+        const result = await uploadDocument(user.id, file, { scope });
         uploaded.push({ id: result.document.id, title: result.document.title, fileName: file.originalname });
       } catch (err) {
         if (err instanceof AppError && err.code === 'CONFLICT') {

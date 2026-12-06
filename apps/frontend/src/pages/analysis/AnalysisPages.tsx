@@ -614,6 +614,8 @@ export function ComparePage() {
   const [historySearch, setHistorySearch] = useState('');
   const [historyPage, setHistoryPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<ComparisonHistoryItem | null>(null);
+  const [deleteComparisonDocTarget, setDeleteComparisonDocTarget] = useState<DocumentSummary | null>(null);
+  const [pendingUploadIds, setPendingUploadIds] = useState<string[]>([]);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const resultSectionRef = useRef<HTMLDivElement | null>(null);
@@ -623,10 +625,103 @@ export function ComparePage() {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const readyDocsQuery = useQuery({
-    queryKey: ['documents', 'picker', '', true],
+  const comparisonDocsQuery = useQuery({
+    queryKey: ['documents', 'comparison'],
     queryFn: () =>
-      api<Paginated<DocumentSummary>>('/documents?limit=50&sortBy=uploadedAt&sortDir=desc&status=PROCESSED'),
+      api<Paginated<DocumentSummary>>(
+        '/documents?limit=50&sortBy=uploadedAt&sortDir=desc&scope=COMPARISON',
+      ),
+    refetchInterval: (query) => {
+      const items = (query.state.data as Paginated<DocumentSummary> | undefined)?.items ?? [];
+      return items.some((doc) => ['QUEUED', 'PROCESSING', 'PENDING', 'UPLOADED'].includes(doc.status))
+        ? 3000
+        : false;
+    },
+  });
+
+  const readyDocsQuery = useQuery({
+    queryKey: ['documents', 'picker', '', true, 'LIBRARY'],
+    queryFn: () =>
+      api<Paginated<DocumentSummary>>(
+        '/documents?limit=50&sortBy=uploadedAt&sortDir=desc&scope=LIBRARY&status=PROCESSED',
+      ),
+  });
+
+  const comparisonDocs = useMemo(() => comparisonDocsQuery.data?.items ?? [], [comparisonDocsQuery.data]);
+  const libraryDocs = useMemo(() => readyDocsQuery.data?.items ?? [], [readyDocsQuery.data]);
+  const readyComparisonDocs = useMemo(
+    () =>
+      comparisonDocs.filter(
+        (doc) => doc.status === 'PROCESSED' || (doc.status === 'ARCHIVED' && Boolean(doc.processedAt)),
+      ),
+    [comparisonDocs],
+  );
+  const readyDocs = useMemo(() => {
+    const byId = new Map<string, DocumentSummary>();
+    for (const doc of readyComparisonDocs) byId.set(doc.id, doc);
+    for (const doc of libraryDocs) {
+      if (!byId.has(doc.id)) byId.set(doc.id, doc);
+    }
+    return Array.from(byId.values());
+  }, [readyComparisonDocs, libraryDocs]);
+  const quickCompareDocs = readyComparisonDocs.length >= 2 ? readyComparisonDocs : readyDocs;
+
+  useEffect(() => {
+    if (pendingUploadIds.length === 0 || comparisonDocs.length === 0) return;
+    const readyIds = new Set(readyComparisonDocs.map((doc) => doc.id));
+    const newlyReady = pendingUploadIds.filter((id) => readyIds.has(id));
+    const terminalFailureIds = new Set(
+      comparisonDocs
+        .filter((doc) => doc.status === 'FAILED' || doc.status === 'OCR_REQUIRED')
+        .map((doc) => doc.id),
+    );
+    if (newlyReady.length === 0 && !pendingUploadIds.some((id) => terminalFailureIds.has(id))) {
+      return;
+    }
+    if (newlyReady.length > 0) {
+      setSelected((prev) => Array.from(new Set([...prev, ...newlyReady])).slice(0, 10));
+    }
+    setPendingUploadIds((prev) => prev.filter((id) => !readyIds.has(id) && !terminalFailureIds.has(id)));
+  }, [pendingUploadIds, comparisonDocs, readyComparisonDocs]);
+
+  const handleUploadedComparisonDocs = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      setPendingUploadIds((prev) => Array.from(new Set([...prev, ...ids])));
+      void queryClient.invalidateQueries({ queryKey: ['documents', 'comparison'] });
+    },
+    [queryClient],
+  );
+
+  const retryDocMutation = useMutation({
+    mutationFn: (id: string) => api(`/documents/${id}/retry`, { method: 'POST' }),
+    onSuccess: (_data, id) => {
+      setPendingUploadIds((prev) => Array.from(new Set([...prev, id])));
+      notify.success('Retrying preparation');
+      void queryClient.invalidateQueries({ queryKey: ['documents', 'comparison'] });
+    },
+    onError: (err: Error) => notify.error(err),
+  });
+
+  const cancelDocMutation = useMutation({
+    mutationFn: (id: string) => api(`/documents/${id}/cancel`, { method: 'POST' }),
+    onSuccess: () => {
+      notify.success('Preparation cancelled');
+      void queryClient.invalidateQueries({ queryKey: ['documents', 'comparison'] });
+    },
+    onError: (err: Error) => notify.error(err),
+  });
+
+  const deleteDocMutation = useMutation({
+    mutationFn: (id: string) => api(`/documents/${id}?permanent=true`, { method: 'DELETE' }),
+    onSuccess: (_data, deletedId) => {
+      setDeleteComparisonDocTarget(null);
+      setSelected((prev) => prev.filter((item) => item !== deletedId));
+      setPendingUploadIds((prev) => prev.filter((item) => item !== deletedId));
+      notify.success('Comparison PDF removed');
+      void queryClient.invalidateQueries({ queryKey: ['documents', 'comparison'] });
+    },
+    onError: (err: Error) => notify.error(err),
   });
 
   const historyListQuery = useQuery({
@@ -952,7 +1047,6 @@ export function ComparePage() {
     }
   };
 
-  const readyDocs = readyDocsQuery.data?.items ?? [];
   const totalSavedCount = historyListQuery.data?.pagination.total ?? 0;
   const activeComparisonId = compareData?.id ?? comparisonIdParam;
   const missingSourceCount =
@@ -964,7 +1058,7 @@ export function ComparePage() {
     <div>
       <PageHeader
         title="Judgment comparison"
-        description="Compare up to ten judgments side by side, or create a detailed comparison across up to four judgments."
+        description="Upload judgments here for independent comparison, or compare cases from your library side by side."
         breadcrumbs={[{ label: 'Analysis' }, { label: 'Judgment Comparison' }]}
         actions={
           compareData || manualData || comparisonIdParam || selected.length > 0 ? (
@@ -987,6 +1081,9 @@ export function ComparePage() {
             selected={selected}
             onChange={setSelected}
             readyDocuments={readyDocs}
+            comparisonDocuments={comparisonDocs}
+            libraryDocuments={libraryDocs}
+            comparisonLoading={comparisonDocsQuery.isLoading}
             focus={focus}
             onFocusChange={setFocus}
             streaming={streaming}
@@ -994,6 +1091,13 @@ export function ComparePage() {
             onRunManual={() => void runManualCompare()}
             onRunAi={() => void runCompare(undefined, undefined, false)}
             onStopAi={stopCompare}
+            onUploadedComparisonDocs={handleUploadedComparisonDocs}
+            onRetryDoc={(id) => retryDocMutation.mutate(id)}
+            onCancelDoc={(id) => cancelDocMutation.mutate(id)}
+            onDeleteDoc={(doc) => setDeleteComparisonDocTarget(doc)}
+            retryingId={retryDocMutation.isPending ? retryDocMutation.variables : null}
+            cancellingId={cancelDocMutation.isPending ? cancelDocMutation.variables : null}
+            deletingId={deleteDocMutation.isPending ? deleteDocMutation.variables : null}
           />
         </div>
 
@@ -1332,14 +1436,14 @@ export function ComparePage() {
                         </Button>
                       ) : null}
                     </>
-                  ) : readyDocs.length >= 2 ? (
+                  ) : quickCompareDocs.length >= 2 ? (
                     <Button
                       size="sm"
-                      onClick={() => void runManualCompare(readyDocs.slice(0, 10).map((doc) => doc.id))}
+                      onClick={() => void runManualCompare(quickCompareDocs.slice(0, 10).map((doc) => doc.id))}
                       loading={manualLoading}
                       disabled={streaming}
                     >
-                      <Columns3 /> Compare all {Math.min(readyDocs.length, 10)} side by side
+                      <Columns3 /> Compare all {Math.min(quickCompareDocs.length, 10)} side by side
                     </Button>
                   ) : null}
                 </div>
@@ -1368,6 +1472,23 @@ export function ComparePage() {
           </section>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteComparisonDocTarget)}
+        onOpenChange={(open) => !open && setDeleteComparisonDocTarget(null)}
+        title="Remove comparison PDF?"
+        description={
+          deleteComparisonDocTarget
+            ? `"${deleteComparisonDocTarget.title}" will be permanently removed from your comparison uploads. Any saved comparisons in History remain accessible.`
+            : 'This comparison PDF will be permanently removed.'
+        }
+        confirmLabel="Remove PDF"
+        destructive
+        loading={deleteDocMutation.isPending}
+        onConfirm={() => {
+          if (deleteComparisonDocTarget) deleteDocMutation.mutate(deleteComparisonDocTarget.id);
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

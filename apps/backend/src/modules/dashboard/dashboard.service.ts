@@ -24,16 +24,16 @@ export async function getDashboard(userId: string) {
   ] = await Promise.all([
     prisma.document.groupBy({
       by: ['status'],
-      where: { ownerId: userId, deletedAt: null },
+      where: { ownerId: userId, scope: 'LIBRARY', deletedAt: null },
       _count: { _all: true },
     }),
     prisma.document.aggregate({
-      where: { ownerId: userId, deletedAt: null },
+      where: { ownerId: userId, scope: 'LIBRARY', deletedAt: null },
       _sum: { fileSize: true },
       _count: { _all: true },
     }),
     prisma.document.findMany({
-      where: { ownerId: userId, deletedAt: null },
+      where: { ownerId: userId, scope: 'LIBRARY', deletedAt: null },
       orderBy: { uploadedAt: 'desc' },
       take: 5,
       include: { metadata: { select: { court: true, decisionDate: true } } },
@@ -53,7 +53,7 @@ export async function getDashboard(userId: string) {
     }),
     usageToday(userId),
     prisma.documentProcessingJob.findMany({
-      where: { document: { ownerId: userId }, createdAt: { gte: since } },
+      where: { document: { ownerId: userId, scope: 'LIBRARY', deletedAt: null }, createdAt: { gte: since } },
       select: { status: true, createdAt: true, finishedAt: true },
     }),
     aiClient

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronDown, FileText, Search, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn, formatDate } from '@/lib/utils';
-import type { DocumentSummary, Paginated } from '@/types/api';
+import type { DocumentScope, DocumentSummary, Paginated } from '@/types/api';
 import { Checkbox } from '@/components/ui/overlays';
 import { Input } from '@/components/ui/input';
 import { Skeleton, StatusBadge } from '@/components/ui/card';
@@ -12,6 +12,7 @@ export function DocumentSelect({
   value,
   onChange,
   onlyProcessed = true,
+  scope = 'LIBRARY',
   placeholder = 'Select a judgment...',
   fallbackTitle,
   className,
@@ -20,6 +21,7 @@ export function DocumentSelect({
   value: string | null;
   onChange: (id: string | null) => void;
   onlyProcessed?: boolean;
+  scope?: DocumentScope;
   placeholder?: string;
   fallbackTitle?: string;
   className?: string;
@@ -32,18 +34,18 @@ export function DocumentSelect({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const baseListQuery = useQuery({
-    queryKey: ['documents', 'select', '', onlyProcessed],
+    queryKey: ['documents', 'select', '', onlyProcessed, scope],
     queryFn: () =>
       api<Paginated<DocumentSummary>>(
-        `/documents?limit=50&sortBy=uploadedAt&sortDir=desc${onlyProcessed ? '&status=PROCESSED' : ''}`,
+        `/documents?limit=50&sortBy=uploadedAt&sortDir=desc&scope=${scope}${onlyProcessed ? '&status=PROCESSED' : ''}`,
       ),
   });
 
   const filteredQuery = useQuery({
-    queryKey: ['documents', 'select', query, onlyProcessed],
+    queryKey: ['documents', 'select', query, onlyProcessed, scope],
     queryFn: () =>
       api<Paginated<DocumentSummary>>(
-        `/documents?limit=50&sortBy=uploadedAt&sortDir=desc&query=${encodeURIComponent(query)}${
+        `/documents?limit=50&sortBy=uploadedAt&sortDir=desc&scope=${scope}&query=${encodeURIComponent(query)}${
           onlyProcessed ? '&status=PROCESSED' : ''
         }`,
       ),
@@ -243,6 +245,7 @@ export function DocumentPicker({
   onChange,
   max = 50,
   onlyProcessed = true,
+  scope = 'LIBRARY',
   className,
   listMaxHeightClass = 'max-h-64',
 }: {
@@ -250,16 +253,17 @@ export function DocumentPicker({
   onChange: (ids: string[]) => void;
   max?: number;
   onlyProcessed?: boolean;
+  scope?: DocumentScope;
   className?: string;
   listMaxHeightClass?: string;
 }) {
   const [query, setQuery] = useState('');
 
   const { data, isLoading } = useQuery({
-    queryKey: ['documents', 'picker', query, onlyProcessed],
+    queryKey: ['documents', 'picker', query, onlyProcessed, scope],
     queryFn: () =>
       api<Paginated<DocumentSummary>>(
-        `/documents?limit=50&sortBy=uploadedAt&sortDir=desc${query ? `&query=${encodeURIComponent(query)}` : ''}${
+        `/documents?limit=50&sortBy=uploadedAt&sortDir=desc&scope=${scope}${query ? `&query=${encodeURIComponent(query)}` : ''}${
           onlyProcessed ? '&status=PROCESSED' : ''
         }`,
       ),

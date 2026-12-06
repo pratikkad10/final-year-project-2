@@ -18,7 +18,7 @@ import { notify } from '@/lib/notify';
 import { api, apiBlob } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { downloadBlob, formatBytes, formatDate, relativeTime } from '@/lib/utils';
-import type { DocumentSummary, Paginated, Tag } from '@/types/api';
+import type { Collection, DocumentSummary, Paginated, Tag } from '@/types/api';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, Skeleton, StatusBadge } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, PaginationBar } from '@/components/ui/table';
@@ -62,6 +62,7 @@ export function JudgmentsPage() {
   const sortDir = params.get('sortDir') ?? 'desc';
   const page = Number(params.get('page') ?? '1');
   const tagId = params.get('tagId') ?? '';
+  const collectionId = params.get('collectionId') ?? '';
   const includeArchived = params.get('includeArchived') === 'true';
 
   const update = (updates: Record<string, string | null>) => {
@@ -75,14 +76,15 @@ export function JudgmentsPage() {
   };
 
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['documents', { query, court, status, sortBy, sortDir, page, tagId, includeArchived }],
+    queryKey: ['documents', { query, court, status, sortBy, sortDir, page, tagId, collectionId, includeArchived }],
     queryFn: () =>
       api<Paginated<DocumentSummary>>(
         `/documents?limit=20&page=${page}&sortBy=${sortBy}&sortDir=${sortDir}` +
           (query ? `&query=${encodeURIComponent(query)}` : '') +
           (court ? `&court=${encodeURIComponent(court)}` : '') +
           (status !== 'all' ? `&status=${status}` : '') +
-          (tagId ? `&tagIds=${tagId}` : '') +
+          (tagId ? `&tagIds=${encodeURIComponent(tagId)}` : '') +
+          (collectionId ? `&collectionId=${encodeURIComponent(collectionId)}` : '') +
           (includeArchived ? '&includeArchived=true' : ''),
       ),
   });
@@ -90,6 +92,12 @@ export function JudgmentsPage() {
   const { data: facets } = useQuery({
     queryKey: ['search', 'facets'],
     queryFn: () => api<{ courts: Array<{ value: string; count: number }>; tags: Tag[] }>('/search/facets'),
+    staleTime: 60_000,
+  });
+
+  const { data: collectionsData } = useQuery({
+    queryKey: ['collections'],
+    queryFn: () => api<{ items: Collection[] }>('/collections'),
     staleTime: 60_000,
   });
 
@@ -131,9 +139,11 @@ export function JudgmentsPage() {
 
   const courts = facets?.courts ?? [];
   const tags = facets?.tags ?? [];
+  const collections = collectionsData?.items ?? [];
+  const activeCollection = collections.find((item) => item.id === collectionId);
   const activeFilters = useMemo(
-    () => [query, court, status !== 'all' ? status : '', tagId].filter(Boolean).length,
-    [query, court, status, tagId],
+    () => [query, court, status !== 'all' ? status : '', tagId, collectionId].filter(Boolean).length,
+    [query, court, status, tagId, collectionId],
   );
 
   return (
@@ -215,6 +225,19 @@ export function JudgmentsPage() {
                 ))}
               </SelectContent>
             </Select>
+            <Select value={collectionId || 'all'} onValueChange={(value) => update({ collectionId: value === 'all' ? null : value })}>
+              <SelectTrigger className="w-[170px]" aria-label="Filter by collection">
+                <SelectValue placeholder="All collections" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All collections</SelectItem>
+                {collections.map((collection) => (
+                  <SelectItem key={collection.id} value={collection.id}>
+                    {collection.name} ({collection.documentCount})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Select
               value={`${sortBy}:${sortDir}`}
               onValueChange={(value) => {
@@ -236,8 +259,15 @@ export function JudgmentsPage() {
         </div>
 
         {activeFilters > 0 ? (
-          <div className="flex items-center justify-between border-b border-border bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
-            <span>{activeFilters} filter{activeFilters === 1 ? '' : 's'} active</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+            <span className="flex flex-wrap items-center gap-2">
+              <span>
+                {activeFilters} filter{activeFilters === 1 ? '' : 's'} active
+              </span>
+              {collectionId ? (
+                <Badge variant="primary">Collection: {activeCollection?.name ?? 'Selected collection'}</Badge>
+              ) : null}
+            </span>
             <button type="button" className="text-primary hover:underline" onClick={() => setParams({}, { replace: true })}>
               Clear filters
             </button>
@@ -290,11 +320,19 @@ export function JudgmentsPage() {
         ) : (data?.items.length ?? 0) === 0 ? (
           <div className="p-4">
             <EmptyState
-              title={activeFilters ? 'No judgments match these filters' : 'No judgments yet'}
+              title={
+                collectionId && activeFilters === 1
+                  ? 'No judgments in this collection'
+                  : activeFilters
+                    ? 'No judgments match these filters'
+                    : 'No judgments yet'
+              }
               description={
-                activeFilters
-                  ? 'Try a different court, status or search term, or clear the filters.'
-                  : 'Upload Indian court judgment PDFs to start searching and asking questions.'
+                collectionId && activeFilters === 1
+                  ? 'Add judgments to this collection from Collections, or view all judgments in your library.'
+                  : activeFilters
+                    ? 'Try a different court, status or search term, or clear the filters.'
+                    : 'Upload Indian court judgment PDFs to start searching and asking questions.'
               }
               icon={<FileText className="size-5" />}
               action={

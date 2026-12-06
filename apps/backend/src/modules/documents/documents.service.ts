@@ -29,6 +29,7 @@ export function serializeDocument(doc: DocumentWithRelations) {
     mimeType: doc.mimeType,
     pageCount: doc.pageCount,
     status: doc.status,
+    scope: doc.scope,
     processingError: doc.processingError,
     summary: normalizeStoredSummary(doc.summary),
     keyIssues: doc.keyIssues,
@@ -102,6 +103,7 @@ export async function getOwnedDocument(
 export async function listDocuments(ownerId: string, input: ListDocumentsInput) {
   const where: Prisma.DocumentWhereInput = {
     ownerId,
+    scope: input.scope ?? 'LIBRARY',
     deletedAt: null,
   };
   if (!input.includeArchived && !input.status?.includes('ARCHIVED')) {
@@ -188,19 +190,26 @@ export interface UploadResult {
 export async function uploadDocument(
   ownerId: string,
   file: { buffer: Buffer; originalname: string; mimetype: string; size: number },
+  options: { scope?: Document['scope'] } = {},
 ): Promise<UploadResult> {
   validatePdf(file.buffer, file.originalname);
 
+  const scope = options.scope ?? 'LIBRARY';
   const fileHash = crypto.createHash('sha256').update(file.buffer).digest('hex');
   const existing = await prisma.document.findFirst({
-    where: { ownerId, fileHash, deletedAt: null },
+    where: { ownerId, fileHash, scope, deletedAt: null },
     include: DOCUMENT_INCLUDE,
   });
   if (existing) {
-    throw new ConflictError('This PDF already exists in your library', {
-      documentId: existing.id,
-      title: existing.title,
-    });
+    throw new ConflictError(
+      scope === 'COMPARISON'
+        ? 'This PDF is already in your comparison uploads'
+        : 'This PDF already exists in your library',
+      {
+        documentId: existing.id,
+        title: existing.title,
+      },
+    );
   }
 
   const documentId = crypto.randomUUID();
@@ -213,6 +222,7 @@ export async function uploadDocument(
     data: {
       id: documentId,
       ownerId,
+      scope,
       title,
       originalFileName: file.originalname.slice(0, 255),
       storageKey,
@@ -396,6 +406,7 @@ export async function getDocumentDetail(ownerId: string, documentId: string) {
   const related = await prisma.document.findMany({
     where: {
       ownerId,
+      scope: doc.scope,
       deletedAt: null,
       id: { not: documentId },
       OR: [
@@ -563,15 +574,15 @@ export async function cancelDocumentProcessing(ownerId: string, documentId: stri
 export async function getLibraryStats(ownerId: string) {
   const grouped = await prisma.document.groupBy({
     by: ['status'],
-    where: { ownerId, deletedAt: null },
+    where: { ownerId, scope: 'LIBRARY', deletedAt: null },
     _count: { _all: true },
   });
   const counts: Record<string, number> = {};
   for (const row of grouped) counts[row.status] = row._count._all;
   const [bytes, chunks, pages] = await Promise.all([
-    prisma.document.aggregate({ where: { ownerId, deletedAt: null }, _sum: { fileSize: true } }),
-    prisma.documentChunk.count({ where: { document: { ownerId, deletedAt: null } } }),
-    prisma.documentPage.count({ where: { document: { ownerId, deletedAt: null } } }),
+    prisma.document.aggregate({ where: { ownerId, scope: 'LIBRARY', deletedAt: null }, _sum: { fileSize: true } }),
+    prisma.documentChunk.count({ where: { document: { ownerId, scope: 'LIBRARY', deletedAt: null } } }),
+    prisma.documentPage.count({ where: { document: { ownerId, scope: 'LIBRARY', deletedAt: null } } }),
   ]);
   return {
     byStatus: counts,
@@ -587,14 +598,18 @@ export async function markDocumentFailed(documentId: string, message: string) {
     where: { id: documentId },
     data: { status: 'FAILED', processingError: message.slice(0, 2000) },
   });
-  const doc = await prisma.document.findUnique({ where: { id: documentId }, select: { ownerId: true, title: true } });
+  const doc = await prisma.document.findUnique({
+    where: { id: documentId },
+    select: { ownerId: true, title: true, scope: true },
+  });
   if (doc) {
+    const isComparison = doc.scope === 'COMPARISON';
     await notify(
       doc.ownerId,
       'ERROR',
-      'Document processing failed',
+      isComparison ? 'Comparison judgment preparation failed' : 'Document processing failed',
       `${doc.title}: ${message.slice(0, 300)}`,
-      `/judgments/${documentId}`,
+      isComparison ? '/analysis/compare' : `/judgments/${documentId}`,
     );
   }
 }
@@ -603,9 +618,16 @@ export async function markDocumentProcessed(documentId: string) {
   const doc = await prisma.document.update({
     where: { id: documentId },
     data: { status: 'PROCESSED', processedAt: new Date(), processingError: null },
-    select: { ownerId: true, title: true },
+    select: { ownerId: true, title: true, scope: true },
   });
-  await notify(doc.ownerId, 'SUCCESS', 'Document processed', `${doc.title} is ready for research.`, `/judgments/${documentId}`);
+  const isComparison = doc.scope === 'COMPARISON';
+  await notify(
+    doc.ownerId,
+    'SUCCESS',
+    isComparison ? 'Comparison judgment ready' : 'Document processed',
+    isComparison ? `${doc.title} is ready to compare.` : `${doc.title} is ready for research.`,
+    isComparison ? `/analysis/compare?documentIds=${documentId}` : `/judgments/${documentId}`,
+  );
 }
 
 export function documentStatusLabel(status: Document['status']): string {

@@ -1,7 +1,7 @@
 import { prisma } from '../../config/prisma';
 import { NotFoundError, ValidationError } from '../../utils/errors';
 import {
-  assertOwnedDocuments,
+  assertOwnedLibraryDocuments,
   isScopedComparisonQuestion,
   needsBroadScopedCoverage,
 } from '../../services/retrieval.service';
@@ -67,7 +67,7 @@ export async function listSessions(ownerId: string) {
 
 export async function createSession(ownerId: string, input: { title?: string; documentIds?: string[] }) {
   if (input.documentIds?.length) {
-    await assertOwnedDocuments(ownerId, input.documentIds);
+    await assertOwnedLibraryDocuments(ownerId, input.documentIds);
   }
   const session = await prisma.chatSession.create({
     data: {
@@ -90,7 +90,7 @@ export async function updateSession(
   await getOwnedSession(ownerId, sessionId);
   if (input.documentIds) {
     if (input.documentIds.length > 0) {
-      await assertOwnedDocuments(ownerId, input.documentIds);
+      await assertOwnedLibraryDocuments(ownerId, input.documentIds);
     }
     await prisma.chatSessionDocument.deleteMany({ where: { sessionId } });
     if (input.documentIds.length > 0) {

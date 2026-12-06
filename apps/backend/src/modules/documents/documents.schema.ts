@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const documentScopeSchema = z.enum(['LIBRARY', 'COMPARISON']);
+
 export const documentStatusSchema = z.enum([
   'PENDING',
   'UPLOADED',
@@ -27,6 +29,7 @@ export const listDocumentsSchema = z.object({
     .optional()
     .transform((v) => (v ? v.split(',').filter(Boolean) : undefined)),
   collectionId: z.string().uuid().optional(),
+  scope: documentScopeSchema.default('LIBRARY'),
   decisionFrom: z.string().optional(),
   decisionTo: z.string().optional(),
   sortBy: z.enum(['uploadedAt', 'decisionDate', 'title', 'updatedAt']).default('uploadedAt'),

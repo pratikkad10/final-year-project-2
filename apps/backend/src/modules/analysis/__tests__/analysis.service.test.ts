@@ -793,4 +793,21 @@ describe('manual side-by-side comparison (O(N) DB reuse, zero AI calls)', () => 
     });
     expect(saved.provider).toBe('manual');
   });
+
+  it('scopes listSummaries strictly to LIBRARY documents so comparison-only uploads remain hidden', async () => {
+    judgmentSummaryFindMany.mockResolvedValue([]);
+    judgmentSummaryCount.mockResolvedValue(0);
+
+    await listSummaries(USER_ID, { page: 1, limit: 10, skip: 0, take: 10 });
+
+    expect(judgmentSummaryFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          ownerId: USER_ID,
+          isActive: true,
+          document: expect.objectContaining({ deletedAt: null, scope: 'LIBRARY' }),
+        }),
+      }),
+    );
+  });
 });

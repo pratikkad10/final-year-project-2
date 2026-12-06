@@ -1,5 +1,7 @@
 export type Role = 'USER' | 'RESEARCHER' | 'ADMIN' | 'SUPER_ADMIN';
 
+export type DocumentScope = 'LIBRARY' | 'COMPARISON';
+
 export type DocumentStatus =
   | 'PENDING'
   | 'UPLOADED'
@@ -64,6 +66,7 @@ export interface DocumentSummary {
   mimeType: string;
   pageCount: number;
   status: DocumentStatus;
+  scope?: DocumentScope;
   processingError: string | null;
   summary: unknown | null;
   keyIssues: string[];

@@ -387,7 +387,13 @@ export async function getProfile(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
-      _count: { select: { documents: true, chatSessions: true, researchProjects: true } },
+      _count: {
+        select: {
+          documents: { where: { scope: 'LIBRARY', deletedAt: null } },
+          chatSessions: true,
+          researchProjects: true,
+        },
+      },
       organization: { select: { id: true, name: true, slug: true } },
       linkedAccounts: { select: { provider: true, email: true, lastLoginAt: true } },
     },

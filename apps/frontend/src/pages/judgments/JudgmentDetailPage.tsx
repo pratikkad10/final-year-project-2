@@ -135,9 +135,14 @@ export function JudgmentDetailPage() {
   const remove = useMutation({
     mutationFn: () => api(`/documents/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
-      notify.success('Judgment moved to trash', { description: 'It is hidden from your library and can be restored later.' });
+      const isComparison = doc?.scope === 'COMPARISON';
+      notify.success(isComparison ? 'Comparison judgment removed' : 'Judgment moved to trash', {
+        description: isComparison
+          ? 'It has been removed from your comparison uploads.'
+          : 'It is hidden from your library and can be restored later.',
+      });
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
-      navigate('/judgments');
+      navigate(isComparison ? '/analysis/compare' : '/judgments');
     },
     onError: (err: Error) => notify.error(err),
   });
@@ -178,11 +183,18 @@ export function JudgmentDetailPage() {
     );
   }
 
+  const isComparisonDoc = doc.scope === 'COMPARISON';
+
   return (
     <div>
       <PageHeader
         title={doc.title}
-        breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: truncate(doc.title, 60) }]}
+        breadcrumbs={[
+          isComparisonDoc
+            ? { label: 'Judgment Comparison', href: '/analysis/compare' }
+            : { label: 'Judgment Library', href: '/judgments' },
+          { label: truncate(doc.title, 60) },
+        ]}
         description={
           [doc.metadata?.court, doc.metadata?.caseNumber, doc.metadata?.decisionDate ? `Decided ${formatDate(doc.metadata.decisionDate)}` : null]
             .filter(Boolean)

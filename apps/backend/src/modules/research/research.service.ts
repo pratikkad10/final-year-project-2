@@ -1,6 +1,6 @@
 import { prisma } from '../../config/prisma';
 import { NotFoundError, ValidationError } from '../../utils/errors';
-import { assertOwnedDocuments } from '../../services/retrieval.service';
+import { assertOwnedLibraryDocuments } from '../../services/retrieval.service';
 
 export async function listProjects(ownerId: string) {
   const projects = await prisma.researchProject.findMany({
@@ -125,7 +125,7 @@ export async function getProjectDetail(ownerId: string, projectId: string) {
 
 export async function addProjectDocuments(ownerId: string, projectId: string, documentIds: string[]) {
   await getOwnedProject(ownerId, projectId);
-  await assertOwnedDocuments(ownerId, documentIds);
+  await assertOwnedLibraryDocuments(ownerId, documentIds);
   await prisma.researchProjectDocument.createMany({
     data: documentIds.map((documentId) => ({ projectId, documentId })),
     skipDuplicates: true,

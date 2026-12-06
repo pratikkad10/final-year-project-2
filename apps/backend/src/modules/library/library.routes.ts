@@ -21,7 +21,13 @@ collectionsRouter.get(
     const user = currentUser(req);
     const items = await prisma.collection.findMany({
       where: { ownerId: user.id },
-      include: { _count: { select: { documents: true } } },
+      include: {
+        _count: {
+          select: {
+            documents: { where: { document: { deletedAt: null, scope: 'LIBRARY' } } },
+          },
+        },
+      },
       orderBy: { updatedAt: 'desc' },
     });
     res.json({
@@ -63,6 +69,7 @@ collectionsRouter.get(
       where: { id: req.params.id, ownerId: user.id },
       include: {
         documents: {
+          where: { document: { deletedAt: null, scope: 'LIBRARY' } },
           include: {
             document: { select: { id: true, title: true, status: true, pageCount: true, uploadedAt: true } },
           },
@@ -123,7 +130,7 @@ collectionsRouter.post(
     const collection = await prisma.collection.findFirst({ where: { id: req.params.id, ownerId: user.id } });
     if (!collection) throw new NotFoundError('Collection');
     const owned = await prisma.document.count({
-      where: { id: { in: req.body.documentIds }, ownerId: user.id, deletedAt: null },
+      where: { id: { in: req.body.documentIds }, ownerId: user.id, deletedAt: null, scope: 'LIBRARY' },
     });
     if (owned !== req.body.documentIds.length) throw new ValidationError('Some documents do not exist');
     await prisma.collectionDocument.createMany({
@@ -165,7 +172,13 @@ tagsRouter.get(
     const user = currentUser(req);
     const items = await prisma.tag.findMany({
       where: { ownerId: user.id },
-      include: { _count: { select: { documents: true } } },
+      include: {
+        _count: {
+          select: {
+            documents: { where: { document: { deletedAt: null, scope: 'LIBRARY' } } },
+          },
+        },
+      },
       orderBy: { name: 'asc' },
     });
     res.json({

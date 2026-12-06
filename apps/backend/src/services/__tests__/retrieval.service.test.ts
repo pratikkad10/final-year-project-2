@@ -138,6 +138,8 @@ describe('hybridRetrieve semantic filtering', () => {
 
     expect(result.chunks.map((c) => c.id)).toEqual(['relevant-1']);
     expect(result.denseUsed).toBe(true);
+    const sqlStrings = (queryRaw.mock.calls[0]?.[0] as { strings?: readonly string[] } | undefined)?.strings?.join(' ') ?? '';
+    expect(sqlStrings).toContain("'LIBRARY'");
   });
 
   it('returns empty for unrelated queries when semantic matching finds nothing and keyword overlap is low', async () => {

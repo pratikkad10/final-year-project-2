@@ -7,7 +7,7 @@ import { validate } from '../../middleware/validate';
 import { authenticate, currentUser, requireVerified } from '../../middleware/auth';
 import { aiLimiter } from '../../middleware/rateLimit';
 import {
-  assertOwnedDocuments,
+  assertOwnedLibraryDocuments,
   enrichContextNeighbors,
   hybridRetrieve,
   type RetrievalMode,
@@ -43,7 +43,7 @@ searchRouter.post(
     const body = req.body as z.infer<typeof searchSchema>;
 
     if (body.documentIds?.length) {
-      await assertOwnedDocuments(user.id, body.documentIds);
+      await assertOwnedLibraryDocuments(user.id, body.documentIds);
     }
 
     const startedAt = Date.now();
@@ -158,7 +158,7 @@ searchRouter.post(
 
     await assertTokenBudget(user.id);
     if (body.documentIds?.length) {
-      await assertOwnedDocuments(user.id, body.documentIds);
+      await assertOwnedLibraryDocuments(user.id, body.documentIds);
     }
 
     const retrieval = await hybridRetrieve({
@@ -274,7 +274,7 @@ searchRouter.post(
 
     const docIds = body.documentIds?.length ? Array.from(new Set(body.documentIds)) : [];
     if (docIds.length > 0) {
-      await assertOwnedDocuments(user.id, docIds);
+      await assertOwnedLibraryDocuments(user.id, docIds);
     }
 
     const verifiedCitations = body.citationChunkIds?.length
@@ -375,14 +375,18 @@ searchRouter.get(
         SELECT m.court, COUNT(*)::bigint AS count
         FROM "DocumentMetadata" m
         JOIN "Document" d ON d.id = m."documentId"
-        WHERE d."ownerId" = ${user.id}::uuid AND d."deletedAt" IS NULL AND m.court IS NOT NULL
+        WHERE d."ownerId" = ${user.id}::uuid AND d."scope" = 'LIBRARY'::"DocumentScope" AND d."deletedAt" IS NULL AND m.court IS NOT NULL
         GROUP BY m.court
         ORDER BY count DESC
         LIMIT 20
       `,
       prisma.tag.findMany({
         where: { ownerId: user.id },
-        select: { id: true, name: true, _count: { select: { documents: true } } },
+        select: {
+          id: true,
+          name: true,
+          _count: { select: { documents: { where: { document: { scope: 'LIBRARY', deletedAt: null } } } } },
+        },
         orderBy: { name: 'asc' },
       }),
       prisma.$queryRaw<Array<{ judge: string; count: bigint }>>`
@@ -390,7 +394,7 @@ searchRouter.get(
         FROM "DocumentMetadata" m
         JOIN "Document" d ON d.id = m."documentId"
         CROSS JOIN LATERAL unnest(m.judges) AS j
-        WHERE d."ownerId" = ${user.id}::uuid AND d."deletedAt" IS NULL
+        WHERE d."ownerId" = ${user.id}::uuid AND d."scope" = 'LIBRARY'::"DocumentScope" AND d."deletedAt" IS NULL
         GROUP BY j
         ORDER BY count DESC
         LIMIT 20

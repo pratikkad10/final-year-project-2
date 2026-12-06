@@ -1,13 +1,19 @@
+import { useEffect, useRef, useState } from 'react';
 import { Columns3, GitCompareArrows, Square, X } from 'lucide-react';
 import type { DocumentSummary } from '@/types/api';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlays';
 import { DocumentPicker } from '@/components/DocumentPicker';
+import { ComparisonUploadPanel } from '@/components/analysis/ComparisonUploadPanel';
 
 interface CompareControlsPanelProps {
   selected: string[];
   onChange: (ids: string[]) => void;
   readyDocuments: DocumentSummary[];
+  comparisonDocuments: DocumentSummary[];
+  libraryDocuments: DocumentSummary[];
+  comparisonLoading: boolean;
   focus: string;
   onFocusChange: (value: string) => void;
   streaming: boolean;
@@ -15,12 +21,22 @@ interface CompareControlsPanelProps {
   onRunManual: () => void;
   onRunAi: () => void;
   onStopAi: () => void;
+  onUploadedComparisonDocs: (documentIds: string[]) => void;
+  onRetryDoc: (id: string) => void;
+  onCancelDoc: (id: string) => void;
+  onDeleteDoc: (doc: DocumentSummary) => void;
+  retryingId?: string | null;
+  cancellingId?: string | null;
+  deletingId?: string | null;
 }
 
 export function CompareControlsPanel({
   selected,
   onChange,
   readyDocuments,
+  comparisonDocuments,
+  libraryDocuments,
+  comparisonLoading,
   focus,
   onFocusChange,
   streaming,
@@ -28,12 +44,42 @@ export function CompareControlsPanel({
   onRunManual,
   onRunAi,
   onStopAi,
+  onUploadedComparisonDocs,
+  onRetryDoc,
+  onCancelDoc,
+  onDeleteDoc,
+  retryingId,
+  cancellingId,
+  deletingId,
 }: CompareControlsPanelProps) {
+  const [sourceTab, setSourceTab] = useState<'comparison' | 'library'>('comparison');
+  const didInitTabRef = useRef(false);
   const titleById = new Map(readyDocuments.map((doc) => [doc.id, doc.title]));
   const busy = streaming || manualLoading;
   const canManual = selected.length >= 2 && !busy;
   const canAi = selected.length >= 2 && selected.length <= 4 && !busy;
-  const maxReadyIds = readyDocuments.slice(0, 10).map((doc) => doc.id);
+
+  useEffect(() => {
+    if (didInitTabRef.current || selected.length === 0) return;
+    const comparisonIds = new Set(comparisonDocuments.map((doc) => doc.id));
+    const libraryIds = new Set(libraryDocuments.map((doc) => doc.id));
+    const hasSelectedComparison = selected.some((id) => comparisonIds.has(id));
+    const hasSelectedLibrary = selected.some((id) => libraryIds.has(id));
+    if (hasSelectedComparison || hasSelectedLibrary) {
+      didInitTabRef.current = true;
+      if (!hasSelectedComparison && hasSelectedLibrary) {
+        setSourceTab('library');
+      }
+    }
+  }, [selected, comparisonDocuments, libraryDocuments]);
+
+  const activePoolReady =
+    sourceTab === 'comparison'
+      ? comparisonDocuments.filter(
+          (doc) => doc.status === 'PROCESSED' || (doc.status === 'ARCHIVED' && Boolean(doc.processedAt)),
+        )
+      : libraryDocuments;
+  const maxReadyIds = activePoolReady.slice(0, 10).map((doc) => doc.id);
 
   return (
     <Card>
@@ -45,7 +91,7 @@ export function CompareControlsPanel({
           </Badge>
         </div>
         <p className="text-[11.5px] text-muted-foreground">
-          Select two or more judgments to compare side by side, or choose up to four for a detailed comparison.
+          Upload judgments here to compare independently, or include cases from your Judgment Library.
         </p>
 
         <div className="grid gap-2 pt-1">
@@ -98,29 +144,6 @@ export function CompareControlsPanel({
           />
         </div>
 
-        {readyDocuments.length >= 2 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <button
-              type="button"
-              className="font-medium text-primary hover:underline disabled:opacity-50"
-              disabled={busy || selected.length >= maxReadyIds.length}
-              onClick={() => onChange(maxReadyIds)}
-            >
-              Select all ({maxReadyIds.length})
-            </button>
-            {selected.length > 0 ? (
-              <button
-                type="button"
-                className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-                disabled={busy}
-                onClick={() => onChange([])}
-              >
-                Clear selection
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-
         {selected.length > 0 ? (
           <div className="flex flex-wrap gap-1.5" aria-label="Selected judgments">
             {selected.map((id) => (
@@ -143,12 +166,71 @@ export function CompareControlsPanel({
           </div>
         ) : null}
 
-        <DocumentPicker
-          selected={selected}
-          onChange={onChange}
-          max={10}
-          listMaxHeightClass="max-h-48"
-        />
+        <Tabs value={sourceTab} onValueChange={(value) => setSourceTab(value as 'comparison' | 'library')}>
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="comparison">
+              Comparison uploads ({comparisonDocuments.length})
+            </TabsTrigger>
+            <TabsTrigger value="library">
+              From library ({libraryDocuments.length})
+            </TabsTrigger>
+          </TabsList>
+
+          {activePoolReady.length >= 2 || selected.length > 0 ? (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              {activePoolReady.length >= 2 ? (
+                <button
+                  type="button"
+                  className="font-medium text-primary hover:underline disabled:opacity-50"
+                  disabled={busy || maxReadyIds.every((id) => selected.includes(id))}
+                  onClick={() => onChange(Array.from(new Set([...selected, ...maxReadyIds])).slice(0, 10))}
+                >
+                  Select all ({maxReadyIds.length})
+                </button>
+              ) : (
+                <span />
+              )}
+              {selected.length > 0 ? (
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+                  disabled={busy}
+                  onClick={() => onChange([])}
+                >
+                  Clear selection
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          <TabsContent value="comparison" className="mt-2">
+            <ComparisonUploadPanel
+              documents={comparisonDocuments}
+              isLoading={comparisonLoading}
+              selected={selected}
+              onChange={onChange}
+              max={10}
+              disabled={busy}
+              onUploaded={onUploadedComparisonDocs}
+              onRetryDoc={onRetryDoc}
+              onCancelDoc={onCancelDoc}
+              onDeleteDoc={onDeleteDoc}
+              retryingId={retryingId}
+              cancellingId={cancellingId}
+              deletingId={deletingId}
+            />
+          </TabsContent>
+
+          <TabsContent value="library" className="mt-2">
+            <DocumentPicker
+              selected={selected}
+              onChange={onChange}
+              max={10}
+              scope="LIBRARY"
+              listMaxHeightClass="max-h-48"
+            />
+          </TabsContent>
+        </Tabs>
       </CardContent>
     </Card>
   );
