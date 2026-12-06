@@ -228,13 +228,13 @@ export function AdminPage() {
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {[
                   { label: 'Users', value: overview.users.total, hint: `${overview.users.byStatus.ACTIVE ?? 0} active`, icon: <Users className="size-4" /> },
-                  { label: 'Judgments', value: overview.documents.total, hint: `${overview.documents.chunks.toLocaleString()} chunks`, icon: <Database className="size-4" /> },
+                  { label: 'Judgments', value: overview.documents.total, hint: `${overview.documents.chunks.toLocaleString()} passages`, icon: <Database className="size-4" /> },
                   { label: 'Processing jobs', value: overview.jobs.total, hint: `${overview.jobs.byStatus.FAILED ?? 0} failed`, icon: <Activity className="size-4" /> },
                   { label: 'Storage', value: formatBytes(overview.documents.bytesUsed), hint: overview.storage ? `${overview.storage.totalObjects} objects` : 'Bucket not reachable', icon: <HardDrive className="size-4" /> },
                   { label: 'Searches', value: overview.research.searches, hint: 'all time', icon: <Search className="size-4" /> },
                   { label: 'Research questions', value: overview.research.chatQuestions, hint: 'user messages', icon: <Activity className="size-4" /> },
                   { label: 'Completed jobs', value: overview.jobs.byStatus.COMPLETED ?? 0, hint: 'processed documents', icon: <ShieldCheck className="size-4" /> },
-                  { label: 'Environment', value: 'Local', hint: 'active instance', icon: <ShieldCheck className="size-4" /> },
+                  { label: 'Workspace', value: 'Active', hint: 'service running', icon: <ShieldCheck className="size-4" /> },
                 ].map((stat) => (
                   <Card key={stat.label}>
                     <CardContent>
@@ -689,8 +689,8 @@ export function AdminPage() {
         </TabsContent>
 
         <TabsContent value="settings" className="space-y-3">
-          <Alert variant="info" title="Runtime configuration">
-            These values are stored on the server. Service credentials are configured through environment variables and are intentionally hidden.
+          <Alert variant="info" title="Platform configuration">
+            Configuration values are stored on the server. Private service credentials are managed securely and remain hidden.
           </Alert>
           {settings.isLoading ? (
             <Skeleton className="h-40 w-full" />

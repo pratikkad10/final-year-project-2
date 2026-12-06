@@ -129,11 +129,11 @@ function ResultCard({ result, terms, onSave }: { result: SearchResult; terms: st
             <Badge variant="primary" dot>Top match</Badge>
           ) : null}
           {result.phraseRank != null ? (
-            <Badge variant="success">Exact phrase</Badge>
+            <Badge variant="outline">Exact phrase</Badge>
           ) : result.denseRank !== null ? (
-            <Badge variant="outline">Semantic match</Badge>
+            <Badge variant="outline">Related meaning</Badge>
           ) : result.keywordRank !== null ? (
-            <Badge variant="outline">Keyword match</Badge>
+            <Badge variant="outline">Word match</Badge>
           ) : null}
         </div>
       </div>
@@ -204,11 +204,11 @@ const INITIAL_ANSWER_STATE: SearchAnswerState = {
 
 function retrievalModeLabel(retrieval: SearchResponse['retrieval']): string {
   const { denseUsed, keywordUsed, phraseUsed } = retrieval;
-  if (denseUsed && (keywordUsed || phraseUsed)) return 'Semantic embeddings + Keyword/Phrase (Hybrid)';
-  if (denseUsed) return 'Semantic embeddings';
-  if (keywordUsed && phraseUsed) return 'Keyword + Exact phrase';
+  if (denseUsed && (keywordUsed || phraseUsed)) return 'Best match';
+  if (denseUsed) return 'By legal meaning';
+  if (keywordUsed && phraseUsed) return 'Exact wording';
   if (phraseUsed) return 'Exact phrase';
-  if (keywordUsed) return 'Keyword search';
+  if (keywordUsed) return 'Word match';
   return 'No matches';
 }
 
@@ -680,10 +680,10 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                 <CardContent className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-4">
                   <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
                     <BookOpen className="size-4 shrink-0 text-foreground" />
-                    <span>Want a summary explanation grounded in these matching judgment passages?</span>
+                    <span>Would you like a brief summary based on these matching passages?</span>
                   </div>
                   <Button size="sm" variant="outline" onClick={() => void runAnswer()}>
-                    <Scale /> Explain from passages
+                    <Scale /> Summarise answer
                   </Button>
                 </CardContent>
               </Card>
@@ -726,15 +726,15 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                           loading={promoteToChat.isPending}
                           onClick={() => promoteToChat.mutate()}
                         >
-                          <MessageSquare /> Continue in AI Assistant
+                          <MessageSquare /> Continue in Assistant
                         </Button>
                       ) : null}
                     </div>
                   </div>
 
                   {answerState.status === 'error' ? (
-                    <Alert variant="danger" title="Could not generate an AI answer">
-                      {answerState.error ?? 'The AI service could not complete this answer.'}{' '}
+                    <Alert variant="danger" title="Could not prepare an answer">
+                      {answerState.error ?? 'Unable to complete the answer right now.'}{' '}
                       <button type="button" className="underline" onClick={() => void runAnswer()}>
                         Retry
                       </button>
@@ -755,14 +755,14 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                           <CitationList citations={answerState.citations} />
                           <p className="mt-2.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                             <ShieldCheck className="size-3.5 text-emerald-600" />
-                            Grounded strictly in your retrieved judgments. Click any source citation to inspect the original PDF page.
+                            Based on your uploaded judgments. Click any source citation to view that page.
                           </p>
                         </>
                       ) : null}
                     </>
                   ) : (
                     <div className="flex items-center gap-2 py-2 text-[12.5px] text-muted-foreground">
-                      <Spinner /> Searching judgment embeddings and preparing a grounded explanation...
+                      <Spinner /> Reviewing relevant passages to prepare your answer...
                     </div>
                   )}
                 </CardContent>
@@ -871,7 +871,7 @@ export function SearchHistoryPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Query</TableHead>
-                  <TableHead>Mode</TableHead>
+                  <TableHead>Search type</TableHead>
                   <TableHead>Results</TableHead>
                   <TableHead>When</TableHead>
                   <TableHead className="w-24" />

@@ -65,7 +65,7 @@ export function ManualComparisonMatrix({
     );
 
   const renderCell = (item: ManualComparisonCase, key: RowKey): ReactNode => {
-    const missingText = item.hasSummary ? 'Not recorded' : 'No stored summary yet';
+    const missingText = item.hasSummary ? 'Not recorded' : 'Summary not prepared yet';
     switch (key) {
       case 'court':
         return (
@@ -118,30 +118,29 @@ export function ManualComparisonMatrix({
         <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13.5px] font-semibold">Manual side-by-side comparison</span>
-              <Badge variant="success" dot>0 AI tokens</Badge>
+              <span className="text-[13.5px] font-semibold">Side-by-side comparison</span>
               <Badge variant="outline">{data.cases.length} judgments</Badge>
             </div>
-            <p className="text-[11px] text-muted-foreground">
-              Built directly from per-judgment database records so you can compare combinations without N×N AI calls.
+            <p className="text-[11.5px] text-muted-foreground">
+              Review court details, facts, legal issues, provisions, and decisions across your selected judgments.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {data.missingSummaryDocumentIds.length > 0 ? (
               <Button size="sm" variant="outline" loading={generatingDocIds.length > 0} onClick={() => onGenerateMissing(data.missingSummaryDocumentIds)}>
-                <Sparkles /> Generate {data.missingSummaryDocumentIds.length} missing summar{data.missingSummaryDocumentIds.length === 1 ? 'y' : 'ies'}
+                <Sparkles /> Prepare {data.missingSummaryDocumentIds.length} missing summar{data.missingSummaryDocumentIds.length === 1 ? 'y' : 'ies'}
               </Button>
             ) : null}
             <Button size="sm" variant="outline" loading={savingSnapshot} onClick={onSaveSnapshot}>
-              <BookmarkPlus /> Save to history
+              <BookmarkPlus /> Save comparison
             </Button>
             {data.savedAiComparisonId ? (
               <Button size="sm" onClick={() => onOpenSavedAi(data.savedAiComparisonId!)}>
-                <GitCompareArrows /> View saved AI comparison
+                <GitCompareArrows /> View detailed comparison
               </Button>
             ) : data.cases.length <= 4 ? (
               <Button size="sm" loading={aiBusy} onClick={onRunAi}>
-                <GitCompareArrows /> Compare with AI
+                <GitCompareArrows /> Detailed comparison
               </Button>
             ) : null}
           </div>
@@ -151,7 +150,7 @@ export function ManualComparisonMatrix({
       {hasOverlaps ? (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle>Deterministic cross-judgment overlaps (from database)</CardTitle>
+            <CardTitle>Shared statutes, judges &amp; topics</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2 pt-1 text-[11.5px]">
             {data.overlaps.sharedProvisions.slice(0, 8).map((item) => (
@@ -208,15 +207,13 @@ export function ManualComparisonMatrix({
                         <Link to={`/judgments/${item.documentId}?tab=document`} className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-primary hover:underline">
                           <span>{item.title}</span><ExternalLink className="size-3 shrink-0" />
                         </Link>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {item.hasSummary ? (
-                            <Badge variant="outline">Summary v{item.summaryVersion ?? 1}</Badge>
-                          ) : (
+                        {!item.hasSummary ? (
+                          <div>
                             <Button size="sm" variant="ghost" className="h-6 px-1.5 text-[10.5px]" loading={generatingSet.has(item.documentId)} onClick={() => onGenerateMissing([item.documentId])}>
-                              <Sparkles className="size-3" /> Generate summary
+                              <Sparkles className="size-3" /> Prepare summary
                             </Button>
-                          )}
-                        </div>
+                          </div>
+                        ) : null}
                       </div>
                     </TableHead>
                   ))}

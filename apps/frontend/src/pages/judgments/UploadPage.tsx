@@ -6,7 +6,7 @@ import { notify, quantity } from '@/lib/notify';
 import { api } from '@/lib/api';
 import { errorText, safeDetail } from '@/lib/errors';
 import { formatBytes } from '@/lib/utils';
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, PageHeader } from '@/components/ui/card';
+import { Alert, Button, Card, CardContent, CardHeader, CardTitle, PageHeader } from '@/components/ui/card';
 
 interface UploadOutcome {
   uploaded: Array<{ id: string; title: string; fileName: string }>;
@@ -61,11 +61,11 @@ export function UploadPage() {
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       if (result.uploaded.length > 0) {
-        notify.success(`${quantity(result.uploaded.length, 'judgment')} queued for processing`, {
+        notify.success(`${quantity(result.uploaded.length, 'judgment')} added and being prepared`, {
           description:
             result.failed.length > 0
               ? `${quantity(result.failed.length, 'other file')} could not be added. See the details below.`
-              : 'Extraction and indexing start automatically.',
+              : 'Pages and case details are prepared automatically.',
         });
       } else if (result.failed.length > 0) {
         notify.error('Upload failed', { description: 'None of the selected files could be added. See the details below.' });
@@ -157,7 +157,7 @@ export function UploadPage() {
                   </div>
                 ))}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <p className="text-[11px] text-muted-foreground">{files.length} file(s) ready</p>
+                  <p className="text-[11px] text-muted-foreground">{files.length} file{files.length === 1 ? '' : 's'} selected</p>
                   <div className="flex gap-2">
                     <Button variant="outline" size="sm" onClick={() => setFiles([])} disabled={upload.isPending}>
                       Clear
@@ -228,7 +228,7 @@ export function UploadPage() {
                 {outcome.uploaded.length > 0 ? (
                   <Button variant="outline" size="sm" asChild>
                     <Link to="/judgments/processing">
-                      <Loader2 className="animate-spin" /> Watch processing status
+                      <Loader2 className="animate-spin" /> View preparation status
                     </Link>
                   </Button>
                 ) : null}
@@ -273,11 +273,6 @@ export function UploadPage() {
               <p className="text-[11.5px] leading-relaxed text-muted-foreground">
                 Uploaded judgments stay private to your account and are organised into page-numbered sections for quick review.
               </p>
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                <Badge variant="outline">Private library</Badge>
-                <Badge variant="outline">Duplicate protection</Badge>
-                <Badge variant="outline">Searchable PDFs work best</Badge>
-              </div>
             </CardContent>
           </Card>
 
@@ -285,7 +280,7 @@ export function UploadPage() {
             <Card>
               <CardContent className="flex items-start gap-2 text-[11.5px] text-muted-foreground">
                 <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
-                Failed files are never marked as processed. Fix the PDF or retry from Processing Status.
+                Files that could not be read are not added to search. Check the PDF or retry from Preparation Status.
               </CardContent>
             </Card>
           ) : null}

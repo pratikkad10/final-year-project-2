@@ -52,9 +52,9 @@ export function SummaryHistorySection({
             <div className="flex items-center gap-2">
               <History className="size-4 text-primary" />
               <div>
-                <CardTitle>Summary version history</CardTitle>
+                <CardTitle>Previous versions</CardTitle>
                 <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                  Every generated summary for {selectedDocumentTitle ?? 'this judgment'} is stored here.
+                  Saved summary versions for {selectedDocumentTitle ?? 'this judgment'}.
                 </p>
               </div>
             </div>
@@ -82,12 +82,10 @@ export function SummaryHistorySection({
                           <span className="text-[12.5px] font-semibold text-foreground">Version {ver.version}</span>
                           {ver.isActive ? <Badge variant="success" dot>Active</Badge> : null}
                           {isPreviewing && !ver.isActive ? <Badge variant="primary" dot>Viewing</Badge> : null}
-                          {ver.model ? <Badge variant="outline">{ver.model}</Badge> : null}
                         </div>
                         <p className="line-clamp-1 text-[11.5px] text-muted-foreground">{ver.summary.caseOverview}</p>
                         <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
                           <span>{quantity(ver.citations.length, 'citation')}</span>
-                          {ver.totalTokens > 0 ? <span>• {ver.totalTokens} tokens</span> : null}
                           <span>• {formatDateTime(ver.createdAt)}</span>
                         </p>
                       </div>
@@ -128,7 +126,7 @@ export function SummaryHistorySection({
               <Badge variant="outline">{total}</Badge>
             </div>
             <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-              Saved judgment summaries stored in Postgres load immediately without consuming AI tokens.
+              Saved judgment summaries remain available here so you can revisit them anytime.
             </p>
           </div>
         </CardHeader>
@@ -173,9 +171,8 @@ export function SummaryHistorySection({
                         >
                           {item.documentTitle}
                         </button>
-                        <Badge variant="outline">v{item.version}</Badge>
                         {item.versionCount > 1 ? <Badge variant="outline">{item.versionCount} versions</Badge> : null}
-                        {selected ? <Badge variant="primary" dot>Selected</Badge> : null}
+                        {selected ? <Badge variant="primary" dot>Viewing</Badge> : null}
                       </div>
                       {item.overviewPreview ? (
                         <p className="line-clamp-2 text-[11.5px] leading-relaxed text-muted-foreground">{item.overviewPreview}</p>
@@ -184,7 +181,6 @@ export function SummaryHistorySection({
                         {item.court ? <span>{item.court}</span> : null}
                         <span>{quantity(item.issueCount, 'issue')}</span>
                         <span>{quantity(item.citationCount, 'source')}</span>
-                        {item.model ? <span>• {item.model}</span> : null}
                         <span>• {formatDateTime(item.createdAt)}</span>
                       </p>
                     </div>

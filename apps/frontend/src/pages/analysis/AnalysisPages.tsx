@@ -178,7 +178,7 @@ export function SummaryPage() {
       setStreaming(true);
       setStreamError(null);
       setPreviewingVersionId(null);
-      setStageMessage(refresh ? 'Generating new summary version via AI...' : 'Generating judgment summary...');
+      setStageMessage(refresh ? 'Updating case summary...' : 'Preparing case summary...');
       if (!refresh) {
         previousSummaryRef.current = null;
         setSummaryData(null);
@@ -315,7 +315,7 @@ export function SummaryPage() {
       <div>
         <PageHeader
           title="Judgment summary"
-          description="Structured case summaries cached in Postgres so repeated views save tokens, with version history preserved when you regenerate."
+          description="Structured case summaries covering facts, legal issues, reasoning, and decisions, with earlier versions preserved."
           breadcrumbs={[{ label: 'Analysis' }, { label: 'Judgment Summary' }]}
           actions={
             <Button
@@ -332,7 +332,7 @@ export function SummaryPage() {
           documentId={documentId}
           onChange={setDocumentId}
           fallbackTitle={versionsQuery.data?.documentTitle}
-          hint="Select a processed judgment to load its stored summary from the database, switch versions, or regenerate via AI."
+          hint="Select a judgment to review its summary, switch saved versions, or prepare an updated summary."
           actions={
             documentId && (data || streaming || cachedQuery.isLoading) ? (
               <>
@@ -341,15 +341,16 @@ export function SummaryPage() {
                     {data.citations.length} verified citations
                   </Badge>
                 ) : null}
-                {data?.version ? <Badge variant="outline">v{data.version}</Badge> : null}
-                {data?.cached ? <Badge variant="outline">From database</Badge> : null}
+                {(data?.versionCount ?? 1) > 1 && data?.version ? (
+                  <Badge variant="outline">Version {data.version}</Badge>
+                ) : null}
                 {streaming ? (
                   <Button variant="outline" size="sm" onClick={stopStream}>
-                    <Square /> Stop generating
+                    <Square /> Stop
                   </Button>
                 ) : (
                   <Button variant="outline" size="sm" onClick={() => void runSummaryStream(documentId, true)}>
-                    <RefreshCw /> Regenerate summary
+                    <RefreshCw /> Refresh summary
                   </Button>
                 )}
               </>
@@ -381,7 +382,7 @@ export function SummaryPage() {
                 <CardContent className="flex items-center justify-between gap-2 text-[12.5px] text-muted-foreground">
                   <span className="flex items-center gap-2">
                     <Spinner className="size-4 text-primary" />{' '}
-                    {stageMessage || 'Checking stored summary in database...'}
+                    {stageMessage || 'Loading case summary...'}
                   </span>
                   {streaming ? (
                     <Button variant="outline" size="sm" onClick={stopStream}>
@@ -398,11 +399,8 @@ export function SummaryPage() {
             <div className="space-y-3">
               {streaming ? (
                 <Card className="border-primary/30 bg-primary/5">
-                  <CardContent className="flex items-center justify-between gap-2 py-2.5 text-[12px] text-foreground">
-                    <span className="flex items-center gap-2">
-                      <Spinner className="size-3.5 text-primary" /> {stageMessage || 'Generating new summary version...'}
-                    </span>
-                    <Badge variant="primary" dot>Live</Badge>
+                  <CardContent className="flex items-center gap-2 py-2.5 text-[12px] text-foreground">
+                    <Spinner className="size-3.5 text-primary" /> {stageMessage || 'Updating case summary...'}
                   </CardContent>
                 </Card>
               ) : null}
@@ -414,9 +412,7 @@ export function SummaryPage() {
                       {previewingVersionId ? <Badge variant="primary">Viewing saved version</Badge> : null}
                     </div>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      {streaming
-                        ? 'Streaming live...'
-                        : `${data.cached ? 'Loaded from database' : 'Generated'} ${formatDate(data.generatedAt)}${data.model ? ` • ${data.model}` : ''}`}
+                      {streaming ? 'Preparing summary...' : `Prepared ${formatDate(data.generatedAt)}`}
                     </p>
                   </div>
                   <Badge variant="outline">{data.legalIssues.length} issues</Badge>
@@ -730,8 +726,8 @@ export function ComparePage() {
       setManualError(null);
       setStageMessage(
         refresh
-          ? `Generating fresh AI comparison across ${targetIds.length} judgments...`
-          : `Checking saved comparisons for ${targetIds.length} judgments...`,
+          ? `Refreshing comparison across ${targetIds.length} judgments...`
+          : `Loading comparison for ${targetIds.length} judgments...`,
       );
       if (!refresh) {
         setCompareData(null);
@@ -889,7 +885,7 @@ export function ComparePage() {
       }
       void queryClient.invalidateQueries({ queryKey: ['analysis', 'summaries'] });
       if (generatedCount > 0) {
-        notify.success(`Generated ${generatedCount} missing ${generatedCount === 1 ? 'summary' : 'summaries'} (cached in DB)`);
+        notify.success(`Prepared ${generatedCount} missing ${generatedCount === 1 ? 'summary' : 'summaries'}`);
         await runManualCompare(manualData?.documentIds ?? selected);
       }
     } catch (err) {
@@ -968,23 +964,11 @@ export function ComparePage() {
     <div>
       <PageHeader
         title="Judgment comparison"
-        description="Compare manually using stored per-judgment database records (0 AI tokens, up to 10 judgments) or run cached AI synthesis across 2–4 judgments."
+        description="Compare up to ten judgments side by side, or create a detailed comparison across up to four judgments."
         breadcrumbs={[{ label: 'Analysis' }, { label: 'Judgment Comparison' }]}
         actions={
           compareData || manualData || comparisonIdParam || selected.length > 0 ? (
             <>
-              {selected.length >= 2 ? (
-                <>
-                  <Button size="sm" onClick={() => void runManualCompare()} loading={manualLoading} disabled={streaming}>
-                    <Columns3 /> Compare manually
-                  </Button>
-                  {selected.length <= 4 ? (
-                    <Button variant="outline" size="sm" onClick={() => void runCompare(undefined, undefined, false)} disabled={streaming || manualLoading}>
-                      <GitCompareArrows /> Compare with AI
-                    </Button>
-                  ) : null}
-                </>
-              ) : null}
               {compareData || manualData || comparisonIdParam ? (
                 <Button variant="outline" size="sm" onClick={scrollToHistory} disabled={streaming}>
                   <History /> History{totalSavedCount > 0 ? ` (${totalSavedCount})` : ''}
@@ -1011,26 +995,13 @@ export function ComparePage() {
             onRunAi={() => void runCompare(undefined, undefined, false)}
             onStopAi={stopCompare}
           />
-
-          {compareData && !streaming ? (
-            <Card>
-              <CardContent className="space-y-1.5 text-[11.5px] text-muted-foreground">
-                <p className="flex items-center justify-between">
-                  Verified citations <Badge variant="success" dot>{compareData.citations.length}</Badge>
-                </p>
-              </CardContent>
-            </Card>
-          ) : null}
         </div>
 
         <div ref={resultSectionRef} className="min-w-0 space-y-3">
           {streaming ? (
             <Card className="border-primary/30 bg-primary/5">
-              <CardContent className="flex items-center justify-between gap-2 py-2.5 text-[12.5px] text-foreground">
-                <span className="flex items-center gap-2">
-                  <Spinner className="size-4 text-primary" /> {stageMessage || 'Reviewing the selected judgments to prepare the comparison...'}
-                </span>
-                <Badge variant="primary" dot>Live</Badge>
+              <CardContent className="flex items-center gap-2 py-2.5 text-[12.5px] text-foreground">
+                <Spinner className="size-4 text-primary" /> {stageMessage || 'Preparing detailed comparison...'}
               </CardContent>
             </Card>
           ) : null}
@@ -1101,9 +1072,8 @@ export function ComparePage() {
                         <span className="text-[13px] font-semibold text-foreground">
                           {compareData.title ?? `${compareData.comparison.cases.length} judgments compared`}
                         </span>
-                        {compareData.provider === 'manual' ? <Badge variant="outline">Manual snapshot</Badge> : null}
-                        {compareData.version ? <Badge variant="outline">v{compareData.version}</Badge> : null}
-                        {compareData.cached ? <Badge variant="outline">From database</Badge> : null}
+                        {compareData.provider === 'manual' ? <Badge variant="outline">Side-by-side</Badge> : null}
+                        {(compareData.version ?? 1) > 1 ? <Badge variant="outline">Version {compareData.version}</Badge> : null}
                         {compareData.focus ? <Badge variant="outline">Focus: {compareData.focus}</Badge> : null}
                         {missingSourceCount > 0 ? (
                           <Badge variant="warning" dot>
@@ -1112,8 +1082,7 @@ export function ComparePage() {
                         ) : null}
                       </div>
                       <p className="text-[11px] text-muted-foreground">
-                        {compareData.cached ? 'Loaded saved comparison' : 'Saved'} {formatDateTime(compareData.generatedAt)}
-                        {compareData.model ? ` • ${compareData.model}` : ''}
+                        Saved {formatDateTime(compareData.generatedAt)}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1123,7 +1092,7 @@ export function ComparePage() {
                           size="sm"
                           onClick={() => void runManualCompare(compareData.availableDocumentIds ?? selected)}
                         >
-                          <Columns3 /> Manual matrix
+                          <Columns3 /> Side-by-side view
                         </Button>
                       ) : null}
                       <Button variant="outline" size="sm" onClick={showAllHistory}>
@@ -1142,7 +1111,7 @@ export function ComparePage() {
                             )
                           }
                         >
-                          <RefreshCw /> Re-compare
+                          <RefreshCw /> Refresh comparison
                         </Button>
                       ) : null}
                     </div>
@@ -1343,11 +1312,11 @@ export function ComparePage() {
             </>
           ) : (
             <EmptyState
-              title={selected.length >= 2 ? 'Ready to compare selected judgments' : 'Select judgments to compare'}
+              title={selected.length >= 2 ? 'Compare selected judgments' : 'Select judgments to compare'}
               description={
                 selected.length >= 2
-                  ? 'Run Manual Side-by-Side Comparison directly from stored database records (0 AI tokens) or generate a deep AI synthesis.'
-                  : 'Select 2 or more ready judgments on the left, or compare your ready judgments side-by-side in one click without spending AI tokens.'
+                  ? 'View key facts, issues, provisions, and holdings side by side, or create a detailed comparison of similarities and differences.'
+                  : 'Choose two or more judgments on the left, or open all available judgments in a side-by-side comparison.'
               }
               icon={<Columns3 className="size-5" />}
               action={
@@ -1355,11 +1324,11 @@ export function ComparePage() {
                   {selected.length >= 2 ? (
                     <>
                       <Button size="sm" onClick={() => void runManualCompare()} loading={manualLoading} disabled={streaming}>
-                        <Columns3 /> Compare {selected.length} manually (0 AI)
+                        <Columns3 /> Compare {selected.length} side by side
                       </Button>
                       {selected.length <= 4 ? (
                         <Button size="sm" variant="outline" onClick={() => void runCompare(undefined, undefined, false)} disabled={streaming || manualLoading}>
-                          <GitCompareArrows /> Compare with AI
+                          <GitCompareArrows /> Detailed comparison
                         </Button>
                       ) : null}
                     </>
@@ -1370,7 +1339,7 @@ export function ComparePage() {
                       loading={manualLoading}
                       disabled={streaming}
                     >
-                      <Columns3 /> Compare {Math.min(readyDocs.length, 10)} ready judgments manually (0 AI)
+                      <Columns3 /> Compare all {Math.min(readyDocs.length, 10)} side by side
                     </Button>
                   ) : null}
                 </div>
@@ -1924,7 +1893,7 @@ export function TimelinePage() {
               disabled={timelineQuery.isLoading}
             >
               {timelineQuery.data?.generated ? <RefreshCw /> : <ListChecks />}{' '}
-              {timelineQuery.data?.generated ? 'Re-extract' : 'Extract timeline'}
+              {timelineQuery.data?.generated ? 'Refresh timeline' : 'Build timeline'}
             </Button>
           ) : undefined
         }
@@ -2002,13 +1971,13 @@ export function TimelinePage() {
               timelineQuery.data?.generated ? (
                 <EmptyState
                   title="No dated events found"
-                  description="No explicit calendar dates or dated milestones were identified in the stored judgment text. Click Re-extract above to scan again."
+                  description="No explicit calendar dates or dated milestones were identified in the judgment text. Click Refresh timeline above to check again."
                   icon={<Clock3 className="size-5" />}
                 />
               ) : (
                 <EmptyState
                   title="No dated events yet"
-                  description="Extraction lists dates explicitly mentioned in the judgment. Click Extract timeline above to build the chronology."
+                  description="Build a chronological list of key dates mentioned in this judgment. Click Build timeline above to start."
                   icon={<Clock3 className="size-5" />}
                 />
               )

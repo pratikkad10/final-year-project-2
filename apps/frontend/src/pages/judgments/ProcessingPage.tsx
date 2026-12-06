@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { relativeTime, friendlyProcessingStage } from '@/lib/utils';
 import type { DocumentSummary, Paginated } from '@/types/api';
-import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader, Progress, Skeleton, StatusBadge } from '@/components/ui/card';
+import { Alert, Button, Card, CardContent, EmptyState, PageHeader, Progress, Skeleton, StatusBadge } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 const ACTIVE_STATUSES = 'QUEUED,PROCESSING,PENDING,UPLOADED,FAILED,OCR_REQUIRED';
@@ -49,14 +49,13 @@ export function ProcessingPage() {
   return (
     <div>
       <PageHeader
-        title="Processing status"
-        description="Track judgments currently being prepared for search and analysis. This page refreshes automatically every five seconds."
-        breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Processing Status' }]}
+        title="Preparation status"
+        description="Track judgments currently being prepared for reading, search, and comparison."
+        breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Preparation Status' }]}
         actions={
           <>
-            <Badge variant={isFetching ? 'warning' : 'success'} dot>{isFetching ? 'Refreshing' : 'Live'}</Badge>
-            <Button variant="outline" size="sm" onClick={() => void refetch()}>
-              <RotateCcw /> Refresh now
+            <Button variant="outline" size="sm" loading={isFetching} onClick={() => void refetch()}>
+              <RotateCcw /> Refresh
             </Button>
             <Button size="sm" asChild>
               <Link to="/judgments/upload">Upload</Link>
@@ -100,8 +99,8 @@ export function ProcessingPage() {
         ) : items.length === 0 ? (
           <div className="p-4">
             <EmptyState
-              title="All judgments are ready"
-              description="All uploaded judgments are ready to read, search, and analyse. New uploads will appear here while being prepared."
+              title="All judgments are prepared"
+              description="All uploaded judgments are available to read, search, and compare. New uploads appear here while being prepared."
               icon={<CheckCircle2 className="size-5" />}
               action={
                 <Button size="sm" asChild>

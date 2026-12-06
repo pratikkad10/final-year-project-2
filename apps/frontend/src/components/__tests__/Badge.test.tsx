@@ -16,13 +16,14 @@ beforeEach(() => {
 });
 
 describe('Badge and StatusBadge styling and labels', () => {
-  it('renders monochrome architectural badges with status dots instead of neon pills', () => {
+  it('renders monochrome architectural badges cleanly and hides PROCESSED Ready clutter by default', () => {
     const { container } = render(
       <div>
         <Badge variant="success" dot>
           Completed
         </Badge>
         <StatusBadge status="PROCESSED" />
+        <StatusBadge status="PROCESSING" />
       </div>,
     );
 
@@ -31,9 +32,10 @@ describe('Badge and StatusBadge styling and labels', () => {
     expect(completed.className).not.toContain('rounded-full');
     expect(completed.className).not.toContain('bg-emerald-');
 
-    const ready = screen.getByText('Ready');
-    expect(ready.className).toContain('rounded');
-    expect(ready.className).not.toContain('bg-emerald-');
+    expect(screen.queryByText('Ready')).not.toBeInTheDocument();
+    const preparing = screen.getByText('Preparing');
+    expect(preparing.className).toContain('rounded');
+    expect(preparing.className).not.toContain('bg-emerald-');
     expect(container.querySelectorAll('span[aria-hidden="true"]')).toHaveLength(2);
   });
 

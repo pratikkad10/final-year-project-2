@@ -355,7 +355,7 @@ export function CollectionsPage() {
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>
-          <DialogHeader title="Add judgments" description="Select processed judgments to add to this collection." />
+          <DialogHeader title="Add judgments" description="Select judgments from your library to add to this collection." />
           <DocumentPicker selected={selected} onChange={setSelected} max={100} onlyProcessed={false} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddOpen(false)}>

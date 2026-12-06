@@ -120,7 +120,7 @@ export function TwoFactorCard() {
           <ShieldCheck className="size-4" /> Two-factor authentication
         </CardTitle>
         <CardDescription>
-          Require a 6-digit code from an authenticator app in addition to your password or provider sign-in.
+          Require a 6-digit code from an authenticator app whenever you sign in.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -282,7 +282,7 @@ export function TwoFactorCard() {
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-[12px]">
               <Badge variant="warning" dot>Not enabled</Badge>
-              <span className="text-muted-foreground">Your account is protected by one factor only.</span>
+              <span className="text-muted-foreground">Add an authenticator app for stronger account protection.</span>
             </div>
             <Button size="sm" onClick={() => begin.mutate()} loading={begin.isPending}>
               <ShieldCheck /> Set up two-factor authentication
@@ -310,7 +310,7 @@ export function LinkedAccountsCard() {
         <CardTitle className="flex items-center gap-1.5">
           <Link2 className="size-4" /> Connected accounts
         </CardTitle>
-        <CardDescription>Sign in with an identity provider instead of typing your password.</CardDescription>
+        <CardDescription>Sign in quickly using Google or Microsoft instead of a password.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
         <ul className="divide-y divide-border rounded-md border border-border">
@@ -345,8 +345,7 @@ export function LinkedAccountsCard() {
         </p>
         {!user?.hasPassword ? (
           <p className="rounded-md border border-border border-l-[3px] border-l-amber-500 bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground dark:border-zinc-800 dark:border-l-amber-500 dark:bg-zinc-900/70">
-            This account signs in with a provider only. Set a password in the Password card to keep a way in if the
-            provider is unavailable.
+            You currently sign in with Google or Microsoft. Set a password in the Password card to keep another way to sign in.
           </p>
         ) : null}
       </CardContent>

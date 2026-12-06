@@ -40,9 +40,9 @@ import {
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
-  { value: 'PROCESSED', label: 'Ready' },
+  { value: 'PROCESSED', label: 'Available' },
   { value: 'PROCESSING', label: 'Preparing' },
-  { value: 'QUEUED', label: 'Queued' },
+  { value: 'QUEUED', label: 'Waiting' },
   { value: 'FAILED', label: 'Failed' },
   { value: 'OCR_REQUIRED', label: 'Scanned PDF' },
   { value: 'ARCHIVED', label: 'Archived' },
@@ -255,7 +255,7 @@ export function JudgmentsPage() {
                 disabled={selectedForCompare.length < 2 || selectedForCompare.length > 10}
                 onClick={() => navigate(`/analysis/compare?mode=manual&documentIds=${encodeURIComponent(selectedForCompare.join(','))}`)}
               >
-                <Columns3 /> Compare manually
+                <Columns3 /> Compare side by side
               </Button>
               <Button
                 size="sm"
@@ -263,7 +263,7 @@ export function JudgmentsPage() {
                 disabled={selectedForCompare.length < 2 || selectedForCompare.length > 4}
                 onClick={() => navigate(`/analysis/compare?mode=ai&documentIds=${encodeURIComponent(selectedForCompare.join(','))}`)}
               >
-                <GitCompareArrows /> Compare with AI
+                <GitCompareArrows /> Detailed comparison
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setSelectedForCompare([])}>
                 Clear
@@ -372,7 +372,11 @@ export function JudgmentsPage() {
                     <TableCell className="whitespace-nowrap text-muted-foreground">{formatDate(doc.metadata?.decisionDate)}</TableCell>
                     <TableCell className="tabular-nums text-muted-foreground">{doc.pageCount || '-'}</TableCell>
                     <TableCell>
-                      <StatusBadge status={doc.status} />
+                      {doc.status === 'PROCESSED' ? (
+                        <span className="text-[11.5px] text-muted-foreground">Available</span>
+                      ) : (
+                        <StatusBadge status={doc.status} />
+                      )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-[11px] text-muted-foreground">{relativeTime(doc.uploadedAt)}</TableCell>
                     <TableCell onClick={(event) => event.stopPropagation()}>

@@ -45,7 +45,7 @@ export function CompareControlsPanel({
           </Badge>
         </div>
         <p className="text-[11.5px] text-muted-foreground">
-          Compare manually from stored DB summaries (0 AI tokens) or run AI synthesis across 2–4 judgments.
+          Select two or more judgments to compare side by side, or choose up to four for a detailed comparison.
         </p>
 
         <div className="grid gap-2 pt-1">
@@ -54,9 +54,9 @@ export function CompareControlsPanel({
             onClick={onRunManual}
             loading={manualLoading}
             disabled={!canManual}
-            aria-label="Compare manually without AI"
+            aria-label="Compare side by side"
           >
-            <Columns3 /> Compare manually {selected.length >= 2 ? `(${selected.length})` : ''}
+            <Columns3 /> Compare side by side {selected.length >= 2 ? `(${selected.length})` : ''}
           </Button>
           <div className="flex gap-2">
             <Button
@@ -66,19 +66,19 @@ export function CompareControlsPanel({
               onClick={onRunAi}
               loading={streaming}
               disabled={!canAi}
-              aria-label="Compare with AI"
+              aria-label="Detailed comparison"
             >
-              <GitCompareArrows /> Compare with AI
+              <GitCompareArrows /> Detailed comparison
             </Button>
             {streaming ? (
-              <Button type="button" variant="outline" onClick={onStopAi} aria-label="Stop AI comparison">
+              <Button type="button" variant="outline" onClick={onStopAi} aria-label="Stop comparison">
                 <Square /> Stop
               </Button>
             ) : null}
           </div>
           {selected.length > 4 ? (
             <p className="text-[11px] text-amber-600 dark:text-amber-400">
-              AI synthesis supports 2–4 judgments; Compare manually compares all {selected.length}.
+              Detailed comparison covers up to 4 judgments; side-by-side view compares all {selected.length}.
             </p>
           ) : null}
         </div>
@@ -87,7 +87,7 @@ export function CompareControlsPanel({
       <CardContent className="space-y-3 border-t border-border/70 pt-3">
         <div className="space-y-1">
           <label htmlFor="compare-focus" className="text-[11.5px] font-medium text-muted-foreground">
-            AI focus (optional)
+            Focus (optional)
           </label>
           <Input
             id="compare-focus"
@@ -106,7 +106,7 @@ export function CompareControlsPanel({
               disabled={busy || selected.length >= maxReadyIds.length}
               onClick={() => onChange(maxReadyIds)}
             >
-              Select all ready ({maxReadyIds.length})
+              Select all ({maxReadyIds.length})
             </button>
             {selected.length > 0 ? (
               <button

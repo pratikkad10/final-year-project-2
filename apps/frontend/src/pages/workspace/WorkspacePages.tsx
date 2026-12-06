@@ -514,7 +514,11 @@ export function ProjectDetailPage() {
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-[11.5px] text-muted-foreground">{formatDate(doc.decisionDate)}</TableCell>
                       <TableCell>
-                        <StatusBadge status={doc.status} />
+                        {doc.status === 'PROCESSED' ? (
+                          <span className="text-[11.5px] text-muted-foreground">Available</span>
+                        ) : (
+                          <StatusBadge status={doc.status} />
+                        )}
                       </TableCell>
                       <TableCell>
                         <Button variant="ghost" size="icon-sm" aria-label={`Remove ${doc.title}`} onClick={() => removeDocument.mutate(doc.id)}>
@@ -539,7 +543,7 @@ export function ProjectDetailPage() {
             </CardHeader>
             {project.citations.length === 0 ? (
               <div className="p-4">
-                <EmptyState title="No citations saved" description="Save passages from search results or AI answers into this project." />
+                <EmptyState title="No citations saved" description="Save passages from search results or answers into this project." />
               </div>
             ) : (
               <div className="divide-y divide-border">
@@ -734,7 +738,7 @@ export function CitationsPage() {
     <div>
       <PageHeader
         title="Saved citations"
-        description="Passages you saved from search or AI answers. Page and excerpt always come from the stored judgment."
+        description="Passages saved from search results and answers, each linked to its original page."
         breadcrumbs={[{ label: 'Research Workspace' }, { label: 'Saved Citations' }]}
         actions={
           <Select value={projectFilter} onValueChange={setProjectFilter}>
@@ -762,7 +766,7 @@ export function CitationsPage() {
       ) : (data?.items.length ?? 0) === 0 ? (
         <EmptyState
           title="No saved citations"
-          description="Save a passage from search results or an AI answer to keep it in your workspace."
+          description="Save a passage from search results or an answer to keep it in your workspace."
           icon={<Scale className="size-5" />}
           action={
             <Button size="sm" asChild>

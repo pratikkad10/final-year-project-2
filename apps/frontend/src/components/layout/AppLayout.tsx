@@ -72,7 +72,7 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'AI Assistant',
+    label: 'Research Assistant',
     items: [
       { label: 'New Conversation', to: '/assistant/new', icon: Plus },
       { label: 'Chat History', to: '/assistant', icon: MessageSquare, end: true },

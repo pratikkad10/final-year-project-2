@@ -106,10 +106,10 @@ function OAuthDivider({ label }: { label: string }) {
 function describeOAuthError(reason: string | null, detail: string | null): string | null {
   if (!reason) return null;
   if (reason.endsWith('_not_configured')) {
-    return 'This sign-in provider is not available right now. Use your email and password, or try again later.';
+    return 'This sign-in option is unavailable right now. Use your email and password, or try again later.';
   }
-  if (reason === 'provider_denied') return 'Sign-in was cancelled at the identity provider.';
-  return safeDetail(detail) || 'Signing in with the identity provider did not complete. Please try again.';
+  if (reason === 'provider_denied') return 'Sign-in was cancelled.';
+  return safeDetail(detail) || 'Sign-in could not be completed. Please try again.';
 }
 
 const loginSchema = z.object({
@@ -416,7 +416,7 @@ export function OAuthCallbackPage() {
       const token = await refreshSession();
       if (!token) {
         setError(
-          'The session cookie was not set. Check that cookies are allowed for this site and that the API and app share a domain.',
+          'We could not complete sign-in. Please ensure browser cookies are enabled for this site and try again.',
         );
         return;
       }
@@ -431,7 +431,7 @@ export function OAuthCallbackPage() {
   }, [navigate, setUser]);
 
   return (
-    <AuthShell title="Completing sign-in" subtitle="Finishing the handshake with your identity provider.">
+    <AuthShell title="Completing sign-in" subtitle="Confirming your account details.">
       {error ? (
         <div className="space-y-4">
           <Alert variant="danger" title="Sign-in could not be completed">
@@ -657,10 +657,10 @@ export function VerifyPendingPage() {
         setSentNotice(`A fresh verification link was sent to ${user.email}. Check your inbox and spam folder.`);
         notify.success('Verification email sent');
       } else if (res.devToken) {
-        setSentNotice('SMTP is disabled in development. Use the direct verification link below.');
+        setSentNotice('Email delivery is turned off in this environment. Use the verification link below.');
       } else {
         setSentNotice(null);
-        setSendError('Verification email could not be delivered right now. Check SMTP configuration or try again shortly.');
+        setSendError('We could not send the verification email right now. Please try again shortly.');
       }
     } catch (err) {
       setSendError(errorText(err, 'Could not send verification email right now. Please try again.'));

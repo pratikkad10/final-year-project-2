@@ -17,7 +17,7 @@
   --color-accent-foreground: #1e3a8a;
   --color-destructive: #dc2626;
   --color-ring: #93c5fd;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", serif;
 }
 
@@ -51,6 +51,7 @@
     color: var(--color-foreground);
     font-family: var(--font-sans);
     font-size: 14px;
+    line-height: 1.55;
   }
   ::selection {
     background: #bfdbfe;
@@ -62,7 +63,7 @@
   }
 }
 
-/* AI answer typography (no plugin dependency) */
+/* Formatted answer typography (no plugin dependency) */
 .answer-content {
   font-size: 14px;
   line-height: 1.7;

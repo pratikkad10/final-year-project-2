@@ -55,7 +55,7 @@ export function ComparisonHistorySection({
         </CardHeader>
         <CardContent>
           <p className="text-[12px] text-muted-foreground">
-            No saved comparisons yet. Completed AI syntheses and any saved manual snapshots appear here for reuse without extra AI calls.
+            No saved comparisons yet. Any comparison you run or save will appear here for easy reference.
           </p>
         </CardContent>
       </Card>
@@ -71,7 +71,7 @@ export function ComparisonHistorySection({
             <Badge variant="outline">{total}</Badge>
           </div>
           <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-            Saved judgment comparisons stay stored in your database history. Reopen any saved comparison or run Re-compare for a fresh version.
+            Revisit saved comparisons or refresh any comparison to update it.
           </p>
         </div>
         <Button
@@ -121,8 +121,8 @@ export function ComparisonHistorySection({
                       >
                         {item.title}
                       </button>
-                      {item.provider === 'manual' ? <Badge variant="outline">Manual</Badge> : null}
-                      {item.version ? <Badge variant="outline">v{item.version}</Badge> : null}
+                      {item.provider === 'manual' ? <Badge variant="outline">Side-by-side</Badge> : null}
+                      {(item.version ?? 1) > 1 ? <Badge variant="outline">Version {item.version}</Badge> : null}
                       {isActive ? <Badge variant="primary" dot>Viewing</Badge> : null}
                     </div>
                     {item.focus ? (
@@ -146,7 +146,6 @@ export function ComparisonHistorySection({
                       <span>{quantity(item.differenceCount, 'difference')}</span>
                       <span>{quantity(item.conflictCount, 'conflict')}</span>
                       <span>{quantity(item.citationCount, 'source')}</span>
-                      {item.model ? <span>• {item.model}</span> : null}
                       <span>• {formatDateTime(item.createdAt)}</span>
                     </p>
                   </div>
@@ -160,9 +159,9 @@ export function ComparisonHistorySection({
                         variant="ghost"
                         onClick={() => onRecompare(item)}
                         disabled={disabled}
-                        title="Generate a fresh comparison version via AI"
+                        title="Create an updated comparison"
                       >
-                        <RefreshCw className="size-3.5" /> Re-compare
+                        <RefreshCw className="size-3.5" /> Refresh
                       </Button>
                     ) : null}
                     <Button

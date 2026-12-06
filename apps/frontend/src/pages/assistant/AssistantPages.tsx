@@ -80,9 +80,9 @@ export function AssistantPage() {
   return (
     <div>
       <PageHeader
-        title="AI assistant"
-        description="Ask questions about your judgments. Every citation links directly to the verified page in your library."
-        breadcrumbs={[{ label: 'AI Assistant' }, { label: 'Chat History' }]}
+        title="Research assistant"
+        description="Ask questions about your judgments. Every reference links directly to the supporting page."
+        breadcrumbs={[{ label: 'Research Assistant' }, { label: 'Chat History' }]}
         actions={
           <Button size="sm" onClick={() => navigate('/assistant/new')}>
             <Plus /> New conversation
@@ -208,7 +208,7 @@ export function NewConversationPage() {
       <PageHeader
         title="New conversation"
         description="Choose which judgments to include, or leave empty to search your entire library."
-        breadcrumbs={[{ label: 'AI Assistant', href: '/assistant' }, { label: 'New Conversation' }]}
+        breadcrumbs={[{ label: 'Research Assistant', href: '/assistant' }, { label: 'New Conversation' }]}
         actions={
           <Button variant="outline" size="sm" asChild>
             <Link to="/assistant">
@@ -477,7 +477,7 @@ export function ChatPage() {
   if (isError || !session) {
     return (
       <div>
-        <PageHeader title="Conversation" breadcrumbs={[{ label: 'AI Assistant', href: '/assistant' }, { label: 'Conversation' }]} />
+        <PageHeader title="Conversation" breadcrumbs={[{ label: 'Research Assistant', href: '/assistant' }, { label: 'Conversation' }]} />
         <Alert variant="danger" title="Conversation unavailable">
           {errorText(error, 'This conversation could not be loaded.')}
         </Alert>
@@ -501,7 +501,7 @@ export function ChatPage() {
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <Link to="/assistant" className="hover:text-foreground">
-              AI Assistant
+              Research Assistant
             </Link>
             <span>/</span>
             <span>Conversation</span>
@@ -610,7 +610,7 @@ export function ChatPage() {
           aria-label="Question"
         />
         <div className="mt-1 flex items-center justify-between gap-2">
-          <p className="text-[10.5px] text-muted-foreground">Enter to send, Shift+Enter for a new line. For research use only, not legal advice.</p>
+          <p className="text-[10.5px] text-muted-foreground">Enter to send, Shift+Enter for a new line. For research reference only, not legal advice.</p>
           <div className="flex gap-1.5">
             {streaming ? (
               <Button variant="outline" size="sm" onClick={stop}>

@@ -407,7 +407,7 @@ describe('ComparePage comparison history', () => {
     // Persistent Comparison History section stays visible below active comparison
     expect(screen.getAllByText('Comparison history').length).toBeGreaterThanOrEqual(1);
 
-    const recompareButtons = screen.getAllByRole('button', { name: /Re-compare/i });
+    const recompareButtons = screen.getAllByRole('button', { name: /Refresh comparison|Refresh/i });
     await user.click(recompareButtons[0]!);
 
     await waitFor(() => {
@@ -419,19 +419,21 @@ describe('ComparePage comparison history', () => {
       );
     });
 
-    // Existing saved comparison must remain displayed even when Re-compare fails
+    // Existing saved comparison must remain displayed even when refresh fails
     expect(screen.getByText('Side-by-side')).toBeInTheDocument();
     expect(screen.getByText('Comparison failed')).toBeInTheDocument();
   });
 
-  it('displays visible manual compare controls immediately and loads manual side-by-side matrix with zero AI calls', async () => {
+  it('displays clean side-by-side controls without Ready/Live/token jargon and loads manual matrix', async () => {
     const user = userEvent.setup();
     renderCompare();
 
-    expect(await screen.findByRole('button', { name: 'Compare manually without AI' }, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Compare with AI' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Compare side by side' }, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Detailed comparison' })).toBeInTheDocument();
+    expect(screen.queryByText('Ready')).not.toBeInTheDocument();
+    expect(screen.queryByText('Live')).not.toBeInTheDocument();
 
-    const quickButton = await screen.findByRole('button', { name: /Compare 2 ready judgments manually/i });
+    const quickButton = await screen.findByRole('button', { name: /Compare all 2 side by side/i });
     await user.click(quickButton);
 
     await waitFor(() => {
@@ -441,14 +443,15 @@ describe('ComparePage comparison history', () => {
       });
     });
     expect(streamApiMock).not.toHaveBeenCalled();
-    expect(await screen.findByText('Manual side-by-side comparison')).toBeInTheDocument();
-    expect(screen.getByText('0 AI tokens')).toBeInTheDocument();
+    expect(await screen.findByText('Side-by-side comparison')).toBeInTheDocument();
+    expect(screen.queryByText('0 AI tokens')).not.toBeInTheDocument();
+    expect(screen.queryByText('From database')).not.toBeInTheDocument();
     expect(screen.getByText('Section 438 CrPC (2/2)')).toBeInTheDocument();
   });
 });
 
 describe('SummaryPage cached DB load, history, and non-vanishing regeneration', () => {
-  it('loads cached summary from DB without streaming AI and renders Summary History section', async () => {
+  it('loads cached summary cleanly without technical badges and preserves it on refresh failure', async () => {
     const user = userEvent.setup();
     streamApiMock.mockImplementation(async (_path: string, _body: unknown, handlers: { onError?: (msg: string) => void }) => {
       handlers.onError?.('Temporary AI outage');
@@ -458,12 +461,12 @@ describe('SummaryPage cached DB load, history, and non-vanishing regeneration', 
 
     expect((await screen.findAllByText('Cached DB overview.', undefined, { timeout: 4000 })).length).toBeGreaterThanOrEqual(1);
     expect(streamApiMock).not.toHaveBeenCalled();
-    expect(screen.getByText('Summary version history')).toBeInTheDocument();
+    expect(screen.getByText('Previous versions')).toBeInTheDocument();
     expect(screen.getByText('Summary history')).toBeInTheDocument();
-    expect(screen.getByText('Version 2')).toBeInTheDocument();
+    expect(screen.getAllByText('Version 2').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('From database')).not.toBeInTheDocument();
 
-    // Regenerate calls streamApi with refresh=true, and keeps DB summary visible if it fails
-    await user.click(screen.getByRole('button', { name: /Regenerate summary/i }));
+    await user.click(screen.getByRole('button', { name: /Refresh summary/i }));
     await waitFor(() => {
       expect(streamApiMock).toHaveBeenCalledWith(
         '/analysis/summary/stream',

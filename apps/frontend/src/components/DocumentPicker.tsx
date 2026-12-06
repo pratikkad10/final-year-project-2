@@ -124,7 +124,9 @@ export function DocumentSelect({
             )}
           </span>
           <span className="flex shrink-0 items-center gap-2">
-            {selectedDoc ? <StatusBadge status={selectedDoc.status} className="hidden sm:inline-flex" /> : null}
+            {selectedDoc && selectedDoc.status !== 'PROCESSED' ? (
+              <StatusBadge status={selectedDoc.status} className="hidden sm:inline-flex" />
+            ) : null}
             <ChevronDown className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')} />
           </span>
         </button>
@@ -217,7 +219,7 @@ export function DocumentSelect({
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2 pt-0.5">
-                      <StatusBadge status={doc.status} />
+                      {doc.status !== 'PROCESSED' ? <StatusBadge status={doc.status} /> : null}
                       {isSelected ? <Check className="size-4 text-primary" /> : null}
                     </span>
                   </button>
@@ -333,7 +335,7 @@ export function DocumentPicker({
                     <span className="min-w-0 flex-1">
                       <span className="flex min-w-0 items-center justify-between gap-2">
                         <span className="truncate text-[12.5px] font-medium">{doc.title}</span>
-                        <StatusBadge status={doc.status} className="shrink-0" />
+                        {doc.status !== 'PROCESSED' ? <StatusBadge status={doc.status} className="shrink-0" /> : null}
                       </span>
                       <span className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">
                         {doc.metadata?.court ? <span className="truncate">{doc.metadata.court}</span> : null}

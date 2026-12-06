@@ -87,8 +87,59 @@ const PROCESSING_STAGE_LABELS: Record<string, string> = {
   CHUNK_TEXT: 'Organising sections',
   GENERATE_EMBEDDINGS: 'Preparing search',
   INDEX_CHUNKS: 'Finalising',
-  COMPLETE: 'Ready',
+  COMPLETE: 'Completed',
 };
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  'auth.login': 'Signed in',
+  'auth.register': 'Account created',
+  'auth.logout': 'Signed out',
+  'auth.password_changed': 'Password updated',
+  'documents.uploaded': 'Judgment uploaded',
+  'documents.upload': 'Judgment uploaded',
+  'documents.deleted': 'Judgment removed',
+  'analysis.summary_generated': 'Case summary prepared',
+  'analysis.summary_version_activated': 'Previous summary restored',
+  'analysis.summary_version_deleted': 'Summary version removed',
+  'analysis.comparison_generated': 'Judgment comparison saved',
+  'analysis.manual_comparison_saved': 'Side-by-side comparison saved',
+  'analysis.comparison_deleted': 'Comparison removed',
+  'analysis.comparisons_cleared': 'Comparison history cleared',
+};
+
+export function friendlyActivityLabel(action: string): string {
+  const direct = ACTIVITY_LABELS[action.toLowerCase()];
+  if (direct) return direct;
+  return titleCase(action.replace(/\./g, ' ').replace(/_/g, ' '));
+}
+
+export function friendlyDeviceName(userAgent: string | null | undefined): string {
+  if (!userAgent) return 'Web browser';
+  const ua = userAgent.toLowerCase();
+  const browser = ua.includes('edg/')
+    ? 'Edge'
+    : ua.includes('opr/') || ua.includes('opera')
+      ? 'Opera'
+      : ua.includes('chrome/') || ua.includes('crios/')
+        ? 'Chrome'
+        : ua.includes('firefox/') || ua.includes('fxios/')
+          ? 'Firefox'
+          : ua.includes('safari/')
+            ? 'Safari'
+            : 'Web browser';
+  const os = ua.includes('windows')
+    ? 'Windows'
+    : ua.includes('iphone') || ua.includes('ipad')
+      ? 'iOS'
+      : ua.includes('android')
+        ? 'Android'
+        : ua.includes('mac os') || ua.includes('macintosh')
+          ? 'macOS'
+          : ua.includes('linux')
+            ? 'Linux'
+            : '';
+  return os ? `${browser} on ${os}` : browser;
+}
 
 export function friendlyProcessingStage(stage: string | null | undefined): string {
   if (!stage) return '-';

@@ -82,15 +82,24 @@ export function Badge({
 const STATUS_MAP: Record<DocumentStatus, { label: string; variant: 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'outline' }> = {
   PENDING: { label: 'Pending', variant: 'default' },
   UPLOADED: { label: 'Uploaded', variant: 'outline' },
-  QUEUED: { label: 'Queued', variant: 'warning' },
+  QUEUED: { label: 'Waiting', variant: 'warning' },
   PROCESSING: { label: 'Preparing', variant: 'primary' },
   OCR_REQUIRED: { label: 'Scanned PDF', variant: 'warning' },
-  PROCESSED: { label: 'Ready', variant: 'success' },
+  PROCESSED: { label: 'Available', variant: 'outline' },
   FAILED: { label: 'Failed', variant: 'danger' },
   ARCHIVED: { label: 'Archived', variant: 'default' },
 };
 
-export function StatusBadge({ status, className }: { status: DocumentStatus; className?: string }) {
+export function StatusBadge({
+  status,
+  showComplete = false,
+  className,
+}: {
+  status: DocumentStatus;
+  showComplete?: boolean;
+  className?: string;
+}) {
+  if (status === 'PROCESSED' && !showComplete) return null;
   const config = STATUS_MAP[status] ?? { label: status, variant: 'default' as const };
   return (
     <Badge variant={config.variant} dot className={className}>

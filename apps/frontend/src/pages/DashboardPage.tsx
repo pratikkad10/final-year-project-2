@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { formatBytes, formatDate, relativeTime, titleCase } from '@/lib/utils';
+import { formatBytes, formatDate, friendlyActivityLabel, relativeTime } from '@/lib/utils';
 import type { DashboardData } from '@/types/api';
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Skeleton, StatusBadge } from '@/components/ui/card';
 
@@ -135,15 +135,15 @@ export function DashboardPage() {
 
       {data.ai.demoMode ? (
         <div className="mb-4">
-          <Alert variant="warning" title="Preview mode is active">
-            Answers are summarised directly from matching judgment passages in this environment.
+          <Alert variant="warning" title="Sample summary mode is active">
+            Answers are summarised directly from matching judgment passages in this workspace.
           </Alert>
         </div>
       ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Total judgments" value={data.documents.total} hint={`${data.documents.processed} processed`} icon={<FileStack className="size-4" />} to="/judgments" />
-        <Stat label="Processing now" value={data.documents.processing} hint={`${data.documents.failed} failed`} icon={<Loader2 className="size-4" />} to="/judgments/processing" />
+        <Stat label="Total judgments" value={data.documents.total} hint={`${data.documents.processed} available`} icon={<FileStack className="size-4" />} to="/judgments" />
+        <Stat label="In preparation" value={data.documents.processing} hint={data.documents.failed ? `${data.documents.failed} need attention` : 'Judgments being prepared'} icon={<Loader2 className="size-4" />} to="/judgments/processing" />
         <Stat label="Research queries" value={data.research.total} hint={`${data.research.queries} searches, ${data.research.chatQuestions} questions`} icon={<MessageSquare className="size-4" />} to="/search/history" />
         <Stat label="Storage used" value={formatBytes(data.storage.bytesUsed)} hint={`${data.storage.documents} documents`} icon={<HardDrive className="size-4" />} />
       </div>
@@ -155,15 +155,15 @@ export function DashboardPage() {
               <CardTitle>Document preparation activity</CardTitle>
               <p className="text-xs text-muted-foreground">Judgments prepared in the last 14 days</p>
             </div>
-            <Badge variant={data.queue.ok ? 'success' : 'danger'} dot>
-              {!data.queue.ok
-                ? 'Unavailable'
-                : data.queue.active > 0
-                  ? `${data.queue.active} processing`
-                  : data.queue.waiting > 0
-                    ? `${data.queue.waiting} waiting`
-                    : 'Up to date'}
-            </Badge>
+            {!data.queue.ok ? (
+              <Badge variant="danger" dot>Paused</Badge>
+            ) : data.queue.active > 0 ? (
+              <Badge variant="primary" dot>{data.queue.active} preparing</Badge>
+            ) : data.queue.waiting > 0 ? (
+              <Badge variant="warning" dot>{data.queue.waiting} waiting</Badge>
+            ) : (
+              <span className="text-[11.5px] text-muted-foreground">Up to date</span>
+            )}
           </CardHeader>
           <CardContent className="pt-4">
             {hasActivity ? (
@@ -206,40 +206,36 @@ export function DashboardPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>Assistant status</CardTitle>
+              <CardTitle>Workspace availability</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex items-center justify-between text-[12.5px]">
                 <span className="flex items-center gap-2 text-muted-foreground">
-                  <BrainCircuit className="size-3.5" /> Answer assistant
+                  <BrainCircuit className="size-3.5" /> Research assistant
                 </span>
-                <Badge variant={!data.ai.available || !data.ai.assistantReady ? 'danger' : data.ai.demoMode ? 'warning' : 'success'} dot>
-                  {!data.ai.available
-                    ? 'Offline'
-                    : !data.ai.assistantReady
-                      ? 'Not set up'
-                      : data.ai.demoMode
-                        ? 'Preview'
-                        : 'Ready'}
-                </Badge>
+                {!data.ai.available || !data.ai.assistantReady ? (
+                  <Badge variant="danger" dot>Offline</Badge>
+                ) : (
+                  <span className="text-[12px] font-medium text-foreground">
+                    {data.ai.demoMode ? 'Sample mode' : 'Available'}
+                  </span>
+                )}
               </div>
               <div className="flex items-center justify-between text-[12.5px]">
                 <span className="flex items-center gap-2 text-muted-foreground">
                   <Database className="size-3.5" /> Smart search
                 </span>
-                <Badge variant={!data.ai.available || !data.ai.searchReady ? 'danger' : data.ai.demoMode ? 'warning' : 'success'} dot>
-                  {!data.ai.available
-                    ? 'Offline'
-                    : !data.ai.searchReady
-                      ? 'Not set up'
-                      : data.ai.demoMode
-                        ? 'Preview'
-                        : 'Ready'}
-                </Badge>
+                {!data.ai.available || !data.ai.searchReady ? (
+                  <Badge variant="danger" dot>Offline</Badge>
+                ) : (
+                  <span className="text-[12px] font-medium text-foreground">
+                    {data.ai.demoMode ? 'Sample mode' : 'Available'}
+                  </span>
+                )}
               </div>
               <div className="rounded-md bg-muted/60 p-2.5 text-[11px] text-muted-foreground">
                 <div className="flex justify-between">
-                  <span>Questions answered today</span>
+                  <span>Questions asked today</span>
                   <span className="font-medium text-foreground tabular-nums">{data.usage.calls}</span>
                 </div>
               </div>
@@ -330,7 +326,7 @@ export function DashboardPage() {
                     </span>
                     <div className="min-w-0">
                       <p className="text-[12.5px] leading-snug">
-                        {titleCase(entry.action.replace(/\./g, ' ').replace(/_/g, ' '))}
+                        {friendlyActivityLabel(entry.action)}
                       </p>
                       <p className="text-[11px] text-muted-foreground">{relativeTime(entry.createdAt)}</p>
                     </div>

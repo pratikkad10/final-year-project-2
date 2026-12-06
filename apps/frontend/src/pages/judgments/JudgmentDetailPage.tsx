@@ -186,7 +186,7 @@ export function JudgmentDetailPage() {
         description={
           [doc.metadata?.court, doc.metadata?.caseNumber, doc.metadata?.decisionDate ? `Decided ${formatDate(doc.metadata.decisionDate)}` : null]
             .filter(Boolean)
-            .join(', ') || 'Metadata is extracted after processing and can be corrected.'
+            .join(', ') || 'Case details are detected after preparation and can be updated anytime.'
         }
         actions={
           <>
@@ -470,25 +470,25 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
                 </Button>
               ) : null}
               <Button size="sm" variant="outline" onClick={() => generate.mutate()} loading={generate.isPending} disabled={!processed}>
-                {summary ? <RotateCcw /> : <Play />} {summary ? 'Regenerate' : 'Generate summary'}
+                {summary ? <RotateCcw /> : <Play />} {summary ? 'Refresh summary' : 'Prepare summary'}
               </Button>
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
             {generate.isError ? (
               <Alert variant="warning" title="Summary update failed">
-                {errorText(generate.error, 'Could not regenerate summary.')}
+                {errorText(generate.error, 'Could not refresh the summary.')}
               </Alert>
             ) : null}
             {!processed ? (
-              <EmptyState title="Available once ready" description="This judgment is still being prepared." />
+              <EmptyState title="Available once prepared" description="This judgment is still being prepared." />
             ) : !summary ? (
               <EmptyState
-                title="No summary generated yet"
-                description="Generate a structured summary covering facts, issues, arguments, reasoning, and the decision with verified citations."
+                title="No summary prepared yet"
+                description="Prepare a structured summary covering facts, issues, arguments, reasoning, and the decision with verified citations."
                 action={
                   <Button size="sm" onClick={() => generate.mutate()} loading={generate.isPending}>
-                    Generate summary
+                    Prepare summary
                   </Button>
                 }
               />

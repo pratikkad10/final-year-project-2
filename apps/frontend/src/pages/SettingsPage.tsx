@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Laptop, LockKeyhole, LogOut, MailCheck, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api } from '@/lib/api';
-import { formatDateTime, relativeTime, titleCase } from '@/lib/utils';
+import { formatDateTime, friendlyDeviceName, relativeTime, titleCase } from '@/lib/utils';
 import type { User } from '@/types/api';
 import { useAuth } from '@/contexts/auth';
 import { useTheme } from '@/contexts/theme';
@@ -142,7 +142,7 @@ export function SettingsPage() {
               )}
               {user.twoFactorEnabled ? (
                 <Badge variant="success" dot>
-                  2FA enabled
+                  Two-factor active
                 </Badge>
               ) : null}
               {user.organization ? <Badge variant="default">{user.organization.name}</Badge> : null}
@@ -150,7 +150,7 @@ export function SettingsPage() {
             <Field label="Full name">
               <Input value={fullName} onChange={(event) => setFullName(event.target.value)} />
             </Field>
-            <Field label="Email address" hint="Email changes require verification and are not enabled in this build.">
+            <Field label="Email address" hint="Email changes are not supported here.">
               <Input value={user.email} readOnly disabled />
             </Field>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -185,8 +185,8 @@ export function SettingsPage() {
               </Field>
             ) : (
               <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-                This account signs in with an identity provider and has no password yet. Setting one gives you a
-                fallback when the provider is unavailable.
+                You currently sign in with Google or Microsoft and have no password yet. Setting one gives you another
+                way to sign in anytime.
               </p>
             )}
             <Field label="New password" hint="At least 8 characters with a letter and a number.">
@@ -232,7 +232,7 @@ export function SettingsPage() {
                         {session.current ? 'This device' : 'Other session'}
                       </p>
                       <p className="mt-0.5 line-clamp-1 text-[10.5px] text-muted-foreground" title={session.userAgent ?? undefined}>
-                        {session.userAgent ?? 'Unknown device'}, {session.ipAddress ?? 'IP not recorded'}
+                        {friendlyDeviceName(session.userAgent)}{session.ipAddress ? ` • ${session.ipAddress}` : ''}
                       </p>
                       <p className="text-[10.5px] text-muted-foreground">
                         Started {relativeTime(session.createdAt)}, expires {formatDateTime(session.expiresAt)}
@@ -288,27 +288,11 @@ export function SettingsPage() {
                 <span>Last sign in</span>
                 <span className="text-foreground">{user.lastLoginAt ? relativeTime(user.lastLoginAt) : '-'}</span>
               </p>
-              {user.permissions.length ? (
-                <div className="pt-2">
-                  <p className="mb-1 text-[10.5px] uppercase tracking-wide">Permissions</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {user.permissions.map((permission) => (
-                      <code
-                        key={permission}
-                        className="rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground"
-                      >
-                        {permission}
-                      </code>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
             </CardContent>
           </Card>
 
           <Alert variant="info" title="Privacy">
-            Your judgments, conversations and saved research are visible only to you. Administrators can see platform metadata and processing status, not
-            your document text through the application.
+            Your judgments, conversations and saved research are visible only to you.
           </Alert>
         </div>
       </div>
