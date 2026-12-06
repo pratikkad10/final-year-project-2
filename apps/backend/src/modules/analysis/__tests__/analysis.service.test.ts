@@ -97,6 +97,7 @@ vi.mock('../../../services/aiClient.service', () => ({
 
 import {
   activateSummaryVersion,
+  buildManualComparison,
   clearComparisons,
   compareDocuments,
   deleteComparison,
@@ -107,6 +108,7 @@ import {
   getTimeline,
   listComparisons,
   listSummaries,
+  saveManualComparisonSnapshot,
   streamComparison,
 } from '../analysis.service';
 
@@ -659,5 +661,136 @@ describe('comparison DB cache & summary version history', () => {
     const listed = await listSummaries(USER_ID, { page: 1, limit: 10, skip: 0, take: 10 });
     expect(listed.items[0]?.documentTitle).toBe('Case A');
     expect(listed.items[0]?.versionCount).toBe(2);
+  });
+});
+
+describe('manual side-by-side comparison (O(N) DB reuse, zero AI calls)', () => {
+  it('builds manual side-by-side comparison for >4 judgments directly from DB with shared provisions and zero AI calls', async () => {
+    const ids = [
+      DOC_A,
+      DOC_B,
+      'eeee5555-5555-4555-8555-555555555555',
+      'ffff6666-6666-4666-8666-666666666666',
+      '11117777-7777-4777-8777-777777777777',
+    ];
+    const processedAt = new Date('2026-12-06T08:00:00.000Z');
+    assertOwnedDocuments.mockResolvedValue(
+      ids.map((id, idx) => ({ id, title: `Judgment ${idx + 1}`, status: 'PROCESSED', processedAt })),
+    );
+    documentFindMany.mockResolvedValue(
+      ids.map((id, idx) => ({
+        id,
+        title: `Judgment ${idx + 1}`,
+        pageCount: 4 + idx,
+        processedAt,
+        summary: null,
+        keyIssues: ['Anticipatory bail'],
+        decision: idx % 2 === 0 ? 'Allowed' : 'Dismissed',
+        metadata: {
+          court: 'Supreme Court of India',
+          caseNumber: `CrlA ${idx + 1}/2025`,
+          decisionDate: processedAt,
+          judges: idx < 2 ? ['Justice A. Sharma'] : ['Justice B. Verma'],
+          petitioners: [`Petitioner ${idx + 1}`],
+          respondents: ['State'],
+          acts: ['Code of Criminal Procedure, 1973'],
+          sections: ['Section 438 CrPC'],
+          keywords: ['bail'],
+        },
+        summaries:
+          idx === 4
+            ? []
+            : [
+                {
+                  version: 1,
+                  provider: 'openrouter',
+                  model: 'test-model',
+                  summary: {
+                    caseOverview: `Overview ${idx + 1}`,
+                    parties: `Party ${idx + 1} v. State`,
+                    facts: `Facts ${idx + 1}`,
+                    legalIssues: ['Anticipatory bail'],
+                    arguments: `Arguments ${idx + 1}`,
+                    provisions: ['Section 438 CrPC'],
+                    reasoning: `Reasoning ${idx + 1}`,
+                    decision: idx % 2 === 0 ? 'Allowed' : 'Dismissed',
+                    observations: [],
+                  },
+                  citations: [],
+                },
+              ],
+        _count: { legalEntities: 3, timelineEvents: 2 },
+      })),
+    );
+    judgmentComparisonFindFirst.mockResolvedValue(null);
+
+    const matrix = await buildManualComparison(USER_ID, ids);
+
+    expect(aiCompare).not.toHaveBeenCalled();
+    expect(aiSummarize).not.toHaveBeenCalled();
+    expect(matrix.mode).toBe('manual');
+    expect(matrix.cases).toHaveLength(5);
+    expect(matrix.missingSummaryDocumentIds).toEqual([ids[4]]);
+    expect(matrix.overlaps.sharedProvisions.map((p) => p.label)).toContain('Section 438 CrPC');
+    expect(matrix.overlaps.sharedJudges.map((j) => j.label)).toEqual(['Justice B. Verma', 'Justice A. Sharma']);
+  });
+
+  it('saves an explicit manual comparison snapshot with totalTokens=0 without triggering AI', async () => {
+    const processedAt = new Date('2026-12-06T08:00:00.000Z');
+    assertOwnedDocuments.mockResolvedValue([
+      { id: DOC_A, title: 'Case A', status: 'PROCESSED', processedAt },
+      { id: DOC_B, title: 'Case B', status: 'PROCESSED', processedAt },
+    ]);
+    documentFindMany.mockResolvedValue([
+      {
+        id: DOC_A,
+        title: 'Case A',
+        pageCount: 3,
+        processedAt,
+        summary: null,
+        keyIssues: ['Bail'],
+        decision: 'Allowed',
+        metadata: null,
+        summaries: [],
+        _count: { legalEntities: 1, timelineEvents: 1 },
+      },
+      {
+        id: DOC_B,
+        title: 'Case B',
+        pageCount: 3,
+        processedAt,
+        summary: null,
+        keyIssues: ['Bail'],
+        decision: 'Dismissed',
+        metadata: null,
+        summaries: [],
+        _count: { legalEntities: 1, timelineEvents: 1 },
+      },
+    ]);
+    judgmentComparisonFindFirst.mockResolvedValue(null);
+    judgmentComparisonCount.mockResolvedValue(0);
+    judgmentComparisonCreate.mockResolvedValue({
+      id: COMP_ID,
+      title: 'Case A vs Case B',
+      focus: 'Manual side-by-side',
+      documentIds: [DOC_A, DOC_B],
+      documentTitles: ['Case A', 'Case B'],
+      version: 1,
+      createdAt: processedAt,
+      updatedAt: processedAt,
+    });
+
+    const saved = await saveManualComparisonSnapshot(USER_ID, [DOC_A, DOC_B]);
+
+    expect(aiCompare).not.toHaveBeenCalled();
+    expect(judgmentComparisonCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        provider: 'manual',
+        model: 'database-matrix',
+        totalTokens: 0,
+        cacheKey: expect.stringMatching(/^manual:/),
+      }),
+    });
+    expect(saved.provider).toBe('manual');
   });
 });

@@ -268,6 +268,85 @@ beforeEach(() => {
         ],
       };
     }
+    if (path === '/analysis/compare/manual' && options?.method === 'POST') {
+      return {
+        mode: 'manual',
+        documentIds: [DOC_A, DOC_B],
+        documentTitles: ['Aarav Mehta v. State', 'Priya Nair v. Union'],
+        missingSummaryDocumentIds: [],
+        savedAiComparisonId: COMP_1,
+        cases: [
+          {
+            documentId: DOC_A,
+            title: 'Aarav Mehta v. State',
+            pageCount: 3,
+            court: 'Supreme Court of India',
+            caseNumber: 'CrlA 1/2026',
+            decisionDate: '2026-01-10T00:00:00.000Z',
+            judges: ['Justice A. Sharma'],
+            parties: 'Aarav Mehta v. State',
+            acts: ['Code of Criminal Procedure, 1973'],
+            sections: ['Section 438 CrPC'],
+            keywords: ['bail'],
+            hasSummary: true,
+            summaryVersion: 2,
+            summaryProvider: 'openrouter',
+            summaryModel: 'test-model',
+            caseOverview: 'Anticipatory bail granted.',
+            facts: 'Facts from Aarav Mehta',
+            legalIssues: ['Anticipatory bail'],
+            arguments: 'Doc A arguments',
+            provisions: ['Section 438 CrPC'],
+            reasoning: 'Doc A reasoning',
+            decision: 'Allowed',
+            observations: [],
+            citations: [],
+            entityCount: 4,
+            timelineCount: 2,
+          },
+          {
+            documentId: DOC_B,
+            title: 'Priya Nair v. Union',
+            pageCount: 3,
+            court: 'High Court of Kerala',
+            caseNumber: 'WP 2/2026',
+            decisionDate: '2026-02-12T00:00:00.000Z',
+            judges: ['Justice B. Menon'],
+            parties: 'Priya Nair v. Union',
+            acts: ['Code of Criminal Procedure, 1973'],
+            sections: ['Section 438 CrPC'],
+            keywords: ['bail'],
+            hasSummary: true,
+            summaryVersion: 1,
+            summaryProvider: 'openrouter',
+            summaryModel: 'test-model',
+            caseOverview: 'Commercial dispute overview.',
+            facts: 'Facts from Priya Nair',
+            legalIssues: ['Commercial bail dispute'],
+            arguments: 'Doc B arguments',
+            provisions: ['Section 438 CrPC'],
+            reasoning: 'Doc B reasoning',
+            decision: 'Dismissed',
+            observations: [],
+            citations: [],
+            entityCount: 2,
+            timelineCount: 1,
+          },
+        ],
+        overlaps: {
+          sharedProvisions: [
+            {
+              label: 'Section 438 CrPC',
+              documentIds: [DOC_A, DOC_B],
+              documentTitles: ['Aarav Mehta v. State', 'Priya Nair v. Union'],
+            },
+          ],
+          sharedJudges: [],
+          sharedKeywords: [],
+        },
+        generatedAt: '2026-12-06T09:00:00.000Z',
+      };
+    }
     throw new Error(`Unhandled api mock path: ${path}`);
   });
 });
@@ -326,7 +405,7 @@ describe('ComparePage comparison history', () => {
 
     expect(await screen.findByText('Side-by-side', undefined, { timeout: 4000 })).toBeInTheDocument();
     // Persistent Comparison History section stays visible below active comparison
-    expect(screen.getAllByText('Comparison history').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Comparison history').length).toBeGreaterThanOrEqual(1);
 
     const recompareButtons = screen.getAllByRole('button', { name: /Re-compare/i });
     await user.click(recompareButtons[0]!);
@@ -343,6 +422,28 @@ describe('ComparePage comparison history', () => {
     // Existing saved comparison must remain displayed even when Re-compare fails
     expect(screen.getByText('Side-by-side')).toBeInTheDocument();
     expect(screen.getByText('Comparison failed')).toBeInTheDocument();
+  });
+
+  it('displays visible manual compare controls immediately and loads manual side-by-side matrix with zero AI calls', async () => {
+    const user = userEvent.setup();
+    renderCompare();
+
+    expect(await screen.findByRole('button', { name: 'Compare manually without AI' }, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compare with AI' })).toBeInTheDocument();
+
+    const quickButton = await screen.findByRole('button', { name: /Compare 2 ready judgments manually/i });
+    await user.click(quickButton);
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith('/analysis/compare/manual', {
+        method: 'POST',
+        json: { documentIds: [DOC_A, DOC_B] },
+      });
+    });
+    expect(streamApiMock).not.toHaveBeenCalled();
+    expect(await screen.findByText('Manual side-by-side comparison')).toBeInTheDocument();
+    expect(screen.getByText('0 AI tokens')).toBeInTheDocument();
+    expect(screen.getByText('Section 438 CrPC (2/2)')).toBeInTheDocument();
   });
 });
 

@@ -646,6 +646,12 @@ function buildComparisonCacheKey(documentIds: string[], focus?: string | null): 
   return crypto.createHash('sha256').update(`${sortedIds.join(',')}|${normalizedFocus}`, 'utf8').digest('hex');
 }
 
+function buildManualCacheKey(documentIds: string[]): string {
+  const sortedIds = Array.from(new Set(documentIds.map((id) => id.toLowerCase()))).sort();
+  const digest = crypto.createHash('sha256').update(sortedIds.join(','), 'utf8').digest('hex');
+  return `manual:${digest}`;
+}
+
 function buildComparisonSourceSignature(docs: Array<{ id: string; processedAt: Date | null }>): string {
   const parts = [...docs]
     .sort((a, b) => a.id.localeCompare(b.id))
@@ -673,10 +679,12 @@ function alignComparisonCasesOrder(
   };
 }
 
-async function validateComparisonSelection(userId: string, documentIds: string[]) {
+async function validateComparisonSelection(userId: string, documentIds: string[], maxCount = 4) {
   const uniqueIds = Array.from(new Set(documentIds));
   if (uniqueIds.length < 2) throw new ValidationError('Select at least two judgments to compare');
-  if (uniqueIds.length > 4) throw new ValidationError('You can compare at most four judgments at once');
+  if (uniqueIds.length > maxCount) {
+    throw new ValidationError(`You can compare at most ${maxCount} judgments at once`);
+  }
   const owned = await assertOwnedDocuments(userId, uniqueIds);
   const notReady = owned.filter(
     (d) => d.status !== 'PROCESSED' && !(d.status === 'ARCHIVED' && Boolean(d.processedAt)),
@@ -695,7 +703,11 @@ async function findCachedComparison(
   sourceSignature: string,
 ) {
   const existing = await prisma.judgmentComparison.findFirst({
-    where: { ownerId: userId, cacheKey },
+    where: {
+      ownerId: userId,
+      cacheKey,
+      NOT: { provider: 'manual' },
+    },
     orderBy: { createdAt: 'desc' },
   });
   if (!existing) return null;
@@ -922,6 +934,322 @@ export async function streamComparison(
   });
   onEvent('done', comparison as unknown as Record<string, unknown>);
   return comparison;
+}
+
+export interface ManualComparisonOverlapItem {
+  label: string;
+  documentIds: string[];
+  documentTitles: string[];
+}
+
+export interface ManualComparisonCase {
+  documentId: string;
+  title: string;
+  pageCount: number;
+  court: string | null;
+  caseNumber: string | null;
+  decisionDate: string | null;
+  judges: string[];
+  parties: string;
+  acts: string[];
+  sections: string[];
+  keywords: string[];
+  hasSummary: boolean;
+  summaryVersion: number | null;
+  summaryProvider: string | null;
+  summaryModel: string | null;
+  caseOverview: string;
+  facts: string;
+  legalIssues: string[];
+  arguments: string;
+  provisions: string[];
+  reasoning: string;
+  decision: string;
+  observations: string[];
+  citations: VerifiedCitation[];
+  entityCount: number;
+  timelineCount: number;
+}
+
+function dedupeStrings(values: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+  }
+  return result;
+}
+
+function collectSharedTerms(
+  entries: Array<{ documentId: string; title: string; values: string[] }>,
+): ManualComparisonOverlapItem[] {
+  const buckets = new Map<
+    string,
+    { label: string; documentIds: string[]; documentTitles: string[] }
+  >();
+  for (const entry of entries) {
+    for (const value of dedupeStrings(entry.values)) {
+      const key = value.toLowerCase();
+      const bucket = buckets.get(key) ?? { label: value, documentIds: [], documentTitles: [] };
+      if (!bucket.documentIds.includes(entry.documentId)) {
+        bucket.documentIds.push(entry.documentId);
+        bucket.documentTitles.push(entry.title);
+      }
+      buckets.set(key, bucket);
+    }
+  }
+  return Array.from(buckets.values())
+    .filter((item) => item.documentIds.length >= 2)
+    .sort((a, b) => b.documentIds.length - a.documentIds.length || a.label.localeCompare(b.label));
+}
+
+function formatFallbackParties(petitioners: string[], respondents: string[]): string {
+  const pet = dedupeStrings(petitioners);
+  const res = dedupeStrings(respondents);
+  if (pet.length && res.length) return `${pet.join(', ')} v. ${res.join(', ')}`;
+  if (pet.length) return `Petitioners: ${pet.join(', ')}`;
+  if (res.length) return `Respondents: ${res.join(', ')}`;
+  return '';
+}
+
+export async function buildManualComparison(userId: string, documentIds: string[]) {
+  const { uniqueIds } = await validateComparisonSelection(userId, documentIds, 10);
+
+  const docs = await prisma.document.findMany({
+    where: { id: { in: uniqueIds }, ownerId: userId, deletedAt: null },
+    select: {
+      id: true,
+      title: true,
+      pageCount: true,
+      processedAt: true,
+      summary: true,
+      keyIssues: true,
+      decision: true,
+      metadata: {
+        select: {
+          court: true,
+          caseNumber: true,
+          decisionDate: true,
+          judges: true,
+          petitioners: true,
+          respondents: true,
+          acts: true,
+          sections: true,
+          keywords: true,
+        },
+      },
+      summaries: {
+        where: { ownerId: userId, isActive: true },
+        orderBy: { version: 'desc' },
+        take: 1,
+        select: {
+          version: true,
+          provider: true,
+          model: true,
+          summary: true,
+          citations: true,
+        },
+      },
+      _count: { select: { legalEntities: true, timelineEvents: true } },
+    },
+  });
+
+  const docById = new Map(docs.map((doc) => [doc.id, doc]));
+  const cases: ManualComparisonCase[] = uniqueIds
+    .map((id) => docById.get(id))
+    .filter((doc): doc is NonNullable<typeof doc> => Boolean(doc))
+    .map((doc) => {
+      const activeRow = doc.summaries[0] ?? null;
+      const rawSummary = activeRow?.summary ?? doc.summary;
+      const hasSummary = hasValidCachedSummary(rawSummary);
+      const parsedSummary = hasSummary
+        ? (normalizeStoredSummary(rawSummary) as Partial<SummaryPayload> & { citations?: VerifiedCitation[] })
+        : null;
+      const meta = doc.metadata;
+      const provisions = dedupeStrings([
+        ...(Array.isArray(parsedSummary?.provisions) ? parsedSummary.provisions : []),
+        ...(meta?.acts ?? []),
+        ...(meta?.sections ?? []),
+      ]);
+      const legalIssues = dedupeStrings(
+        Array.isArray(parsedSummary?.legalIssues) && parsedSummary.legalIssues.length > 0
+          ? parsedSummary.legalIssues
+          : doc.keyIssues,
+      );
+      const citations = Array.isArray(activeRow?.citations)
+        ? (activeRow.citations as unknown as VerifiedCitation[])
+        : Array.isArray(parsedSummary?.citations)
+          ? parsedSummary.citations
+          : [];
+
+      return {
+        documentId: doc.id,
+        title: doc.title,
+        pageCount: doc.pageCount,
+        court: meta?.court ?? null,
+        caseNumber: meta?.caseNumber ?? null,
+        decisionDate: meta?.decisionDate ? meta.decisionDate.toISOString() : null,
+        judges: dedupeStrings(meta?.judges ?? []),
+        parties:
+          (typeof parsedSummary?.parties === 'string' && parsedSummary.parties.trim()) ||
+          formatFallbackParties(meta?.petitioners ?? [], meta?.respondents ?? []),
+        acts: dedupeStrings(meta?.acts ?? []),
+        sections: dedupeStrings(meta?.sections ?? []),
+        keywords: dedupeStrings(meta?.keywords ?? []),
+        hasSummary,
+        summaryVersion: activeRow?.version ?? (hasSummary ? 1 : null),
+        summaryProvider: activeRow?.provider ?? null,
+        summaryModel: activeRow?.model ?? null,
+        caseOverview: typeof parsedSummary?.caseOverview === 'string' ? parsedSummary.caseOverview.trim() : '',
+        facts: typeof parsedSummary?.facts === 'string' ? parsedSummary.facts.trim() : '',
+        legalIssues,
+        arguments: typeof parsedSummary?.arguments === 'string' ? parsedSummary.arguments.trim() : '',
+        provisions,
+        reasoning: typeof parsedSummary?.reasoning === 'string' ? parsedSummary.reasoning.trim() : '',
+        decision:
+          (typeof parsedSummary?.decision === 'string' && parsedSummary.decision.trim()) ||
+          doc.decision?.trim() ||
+          '',
+        observations: dedupeStrings(Array.isArray(parsedSummary?.observations) ? parsedSummary.observations : []),
+        citations,
+        entityCount: doc._count?.legalEntities ?? 0,
+        timelineCount: doc._count?.timelineEvents ?? 0,
+      };
+    });
+
+  const sharedProvisions = collectSharedTerms(
+    cases.map((item) => ({ documentId: item.documentId, title: item.title, values: item.provisions })),
+  );
+  const sharedJudges = collectSharedTerms(
+    cases.map((item) => ({ documentId: item.documentId, title: item.title, values: item.judges })),
+  );
+  const sharedKeywords = collectSharedTerms(
+    cases.map((item) => ({
+      documentId: item.documentId,
+      title: item.title,
+      values: [...item.keywords, ...item.legalIssues],
+    })),
+  );
+
+  let savedAiComparisonId: string | null = null;
+  if (uniqueIds.length <= 4 && prisma.judgmentComparison?.findFirst) {
+    const existingAi = await prisma.judgmentComparison.findFirst({
+      where: {
+        ownerId: userId,
+        cacheKey: buildComparisonCacheKey(uniqueIds, undefined),
+        NOT: { provider: 'manual' },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    savedAiComparisonId = existingAi?.id ?? null;
+  }
+
+  return {
+    mode: 'manual' as const,
+    documentIds: cases.map((item) => item.documentId),
+    documentTitles: cases.map((item) => item.title),
+    missingSummaryDocumentIds: cases.filter((item) => !item.hasSummary).map((item) => item.documentId),
+    savedAiComparisonId,
+    cases,
+    overlaps: {
+      sharedProvisions,
+      sharedJudges,
+      sharedKeywords,
+    },
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export async function saveManualComparisonSnapshot(userId: string, documentIds: string[]) {
+  const matrix = await buildManualComparison(userId, documentIds);
+  const similarities = [
+    ...matrix.overlaps.sharedProvisions.map(
+      (item) => `Shared statute/provision: ${item.label} (${item.documentTitles.join(', ')})`,
+    ),
+    ...matrix.overlaps.sharedJudges.map(
+      (item) => `Common judge: ${item.label} (${item.documentTitles.join(', ')})`,
+    ),
+    ...matrix.overlaps.sharedKeywords.map(
+      (item) => `Common issue/topic: ${item.label} (${item.documentTitles.join(', ')})`,
+    ),
+  ];
+  const differences = matrix.cases.map((item) => {
+    const courtPart = item.court ?? 'Court not recorded';
+    const decisionPart = item.decision ? item.decision.slice(0, 180) : 'Outcome not recorded';
+    return `${item.title}: ${courtPart} — ${decisionPart}`;
+  });
+  const comparison: ComparisonResult['comparison'] = {
+    cases: matrix.cases.map((item) => ({
+      documentId: item.documentId,
+      title: item.title,
+      facts: item.facts || item.caseOverview || 'Not generated yet.',
+      legalIssues: item.legalIssues,
+      arguments: item.arguments || 'Not generated yet.',
+      reasoning: item.reasoning || 'Not generated yet.',
+      provisions: item.provisions,
+      decision: item.decision || 'Not recorded.',
+    })),
+    similarities,
+    differences,
+    conflicts: [],
+    conclusion:
+      matrix.missingSummaryDocumentIds.length > 0
+        ? `Manual side-by-side matrix compiled from stored database records (${matrix.cases.length - matrix.missingSummaryDocumentIds.length} of ${matrix.cases.length} summaries stored; 0 AI tokens used).`
+        : `Manual side-by-side matrix compiled from ${matrix.cases.length} stored judgment summaries and metadata (0 AI tokens used).`,
+  };
+  const cited = matrix.cases.flatMap((item) => item.citations).slice(0, 16);
+  const cacheKey = buildManualCacheKey(matrix.documentIds);
+  const existingVersions = await prisma.judgmentComparison.count({
+    where: { ownerId: userId, cacheKey },
+  });
+  const version = Number(existingVersions ?? 0) + 1;
+
+  const saved = await prisma.judgmentComparison.create({
+    data: {
+      ownerId: userId,
+      title: buildComparisonTitle(matrix.documentTitles),
+      focus: 'Manual side-by-side',
+      cacheKey,
+      sourceSignature: null,
+      provider: 'manual',
+      model: 'database-matrix',
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      version,
+      documentIds: matrix.documentIds,
+      documentTitles: matrix.documentTitles,
+      comparison: asJsonValue(comparison),
+      citations: asJsonValue(cited),
+      insufficientEvidence: false,
+    },
+  });
+
+  return {
+    id: saved.id,
+    title: saved.title,
+    focus: saved.focus,
+    documentIds: saved.documentIds,
+    documentTitles: saved.documentTitles,
+    availableDocumentIds: saved.documentIds,
+    comparison,
+    citations: cited,
+    insufficientEvidence: false,
+    cached: true,
+    version: saved.version ?? version,
+    provider: 'manual',
+    model: 'database-matrix',
+    generatedAt: saved.createdAt.toISOString(),
+    createdAt: saved.createdAt.toISOString(),
+    updatedAt: saved.updatedAt.toISOString(),
+  };
 }
 
 export async function listComparisons(

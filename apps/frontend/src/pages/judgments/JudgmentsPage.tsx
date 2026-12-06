@@ -4,8 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   ArrowUpDown,
+  Columns3,
   Download,
   FileText,
+  GitCompareArrows,
   MoreHorizontal,
   Plus,
   RotateCcw,
@@ -21,6 +23,7 @@ import { Alert, Badge, Button, Card, EmptyState, PageHeader, Skeleton, StatusBad
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, PaginationBar } from '@/components/ui/table';
 import {
+  Checkbox,
   ConfirmDialog,
   DropdownMenu,
   DropdownMenuContent,
@@ -50,6 +53,7 @@ export function JudgmentsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [deleteTarget, setDeleteTarget] = useState<{ doc: DocumentSummary; permanent: boolean } | null>(null);
+  const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
 
   const query = params.get('query') ?? '';
   const court = params.get('court') ?? '';
@@ -240,6 +244,34 @@ export function JudgmentsPage() {
           </div>
         ) : null}
 
+        {selectedForCompare.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-3 py-2 text-[12px]">
+            <span className="font-medium text-foreground">
+              {selectedForCompare.length} judgment{selectedForCompare.length === 1 ? '' : 's'} selected
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                disabled={selectedForCompare.length < 2 || selectedForCompare.length > 10}
+                onClick={() => navigate(`/analysis/compare?mode=manual&documentIds=${encodeURIComponent(selectedForCompare.join(','))}`)}
+              >
+                <Columns3 /> Compare manually
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={selectedForCompare.length < 2 || selectedForCompare.length > 4}
+                onClick={() => navigate(`/analysis/compare?mode=ai&documentIds=${encodeURIComponent(selectedForCompare.join(','))}`)}
+              >
+                <GitCompareArrows /> Compare with AI
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedForCompare([])}>
+                Clear
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         {isError ? (
           <div className="p-4">
             <Alert variant="danger" title="Could not load your library">
@@ -283,6 +315,7 @@ export function JudgmentsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-10" />
                   <TableHead>Judgment</TableHead>
                   <TableHead>Court</TableHead>
                   <TableHead>Decision date</TableHead>
@@ -293,8 +326,28 @@ export function JudgmentsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data?.items.map((doc) => (
+                {data?.items.map((doc) => {
+                  const isReady = doc.status === 'PROCESSED' || (doc.status === 'ARCHIVED' && Boolean(doc.processedAt));
+                  const isChecked = selectedForCompare.includes(doc.id);
+                  return (
                   <TableRow key={doc.id} className="cursor-pointer" onClick={() => navigate(`/judgments/${doc.id}`)}>
+                    <TableCell onClick={(event) => event.stopPropagation()}>
+                      {isReady ? (
+                        <Checkbox
+                          checked={isChecked}
+                          ariaLabel={`Select ${doc.title} for comparison`}
+                          onCheckedChange={(checked) =>
+                            setSelectedForCompare((prev) =>
+                              checked
+                                ? prev.includes(doc.id) || prev.length >= 10
+                                  ? prev
+                                  : [...prev, doc.id]
+                                : prev.filter((item) => item !== doc.id),
+                            )
+                          }
+                        />
+                      ) : null}
+                    </TableCell>
                     <TableCell className="max-w-[360px]">
                       <div className="flex items-start gap-2">
                         <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -351,7 +404,8 @@ export function JudgmentsPage() {
                       </DropdownMenu>
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
             <PaginationBar

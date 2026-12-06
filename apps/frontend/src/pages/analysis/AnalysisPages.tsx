@@ -7,6 +7,7 @@ import {
   Calendar,
   ChevronDown,
   Clock3,
+  Columns3,
   ExternalLink,
   GitCompareArrows,
   History,
@@ -17,19 +18,20 @@ import {
   Scale,
   Search,
   Square,
-  Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api, streamApi } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { cn, formatDate, formatDateTime, formatTimelineDate, relativeTime, titleCase } from '@/lib/utils';
+import { cn, formatDate, formatDateTime, formatTimelineDate, titleCase } from '@/lib/utils';
 import type {
   CachedSummaryLookup,
   ComparisonHistoryItem,
   ComparisonPayload,
   ComparisonResponse,
+  DocumentSummary,
+  ManualComparisonResponse,
   Paginated,
   SummaryHistoryItem,
   SummaryPayload,
@@ -50,13 +52,15 @@ import {
   Skeleton,
   Spinner,
 } from '@/components/ui/card';
-import { Input, Textarea } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { ConfirmDialog, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlays';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { DocumentPicker, DocumentSelect } from '@/components/DocumentPicker';
+import { DocumentSelect } from '@/components/DocumentPicker';
 import { AnswerMarkdown } from '@/components/AnswerMarkdown';
 import { CitationList, openCitation } from '@/components/CitationList';
+import { CompareControlsPanel } from '@/components/analysis/CompareControlsPanel';
 import { ComparisonHistorySection } from '@/components/analysis/ComparisonHistorySection';
+import { ManualComparisonMatrix } from '@/components/analysis/ManualComparisonMatrix';
 import { SummaryHistorySection } from '@/components/analysis/SummaryHistorySection';
 
 function useInitialDocument() {
@@ -113,34 +117,6 @@ function JudgmentSelectBar({
           />
           {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
         </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function SelectionCard({
-  documentId,
-  onChange,
-  multiple = false,
-  max = 1,
-  label,
-  hint,
-}: {
-  documentId: string[];
-  onChange: (ids: string[]) => void;
-  multiple?: boolean;
-  max?: number;
-  label: string;
-  hint?: string;
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{label}</CardTitle>
-        {hint ? <p className="text-[11.5px] text-muted-foreground">{hint}</p> : null}
-      </CardHeader>
-      <CardContent>
-        <DocumentPicker selected={documentId} onChange={onChange} max={multiple ? max : 1} />
       </CardContent>
     </Card>
   );
@@ -605,16 +581,37 @@ export function SummaryPage() {
   );
 }
 
+function parseDocumentIdsParam(raw: string | null, fallbackDocId: string | null): string[] {
+  if (raw) {
+    const parsed = Array.from(
+      new Set(
+        raw
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean),
+      ),
+    ).slice(0, 10);
+    if (parsed.length > 0) return parsed;
+  }
+  return fallbackDocId ? [fallbackDocId] : [];
+}
+
 export function ComparePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const initialDocId = params.get('documentId');
+  const documentIdsParam = params.get('documentIds');
   const comparisonIdParam = params.get('comparisonId');
+  const modeParam = params.get('mode');
 
-  const [selected, setSelected] = useState<string[]>(initialDocId ? [initialDocId] : []);
+  const [selected, setSelected] = useState<string[]>(() => parseDocumentIdsParam(documentIdsParam, initialDocId));
   const [focus, setFocus] = useState('');
   const [compareData, setCompareData] = useState<ComparisonResponse | null>(null);
+  const [manualData, setManualData] = useState<ManualComparisonResponse | null>(null);
+  const [manualLoading, setManualLoading] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
+  const [generatingSummaryIds, setGeneratingSummaryIds] = useState<string[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [stageMessage, setStageMessage] = useState('');
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -626,12 +623,14 @@ export function ComparePage() {
   const resultSectionRef = useRef<HTMLDivElement | null>(null);
   const historySectionRef = useRef<HTMLElement | null>(null);
   const previousCompareRef = useRef<ComparisonResponse | null>(null);
+  const autoLaunchRef = useRef<string | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const recentHistoryQuery = useQuery({
-    queryKey: ['analysis', 'comparisons', 'recent'],
-    queryFn: () => api<Paginated<ComparisonHistoryItem>>('/analysis/comparisons?page=1&limit=8'),
+  const readyDocsQuery = useQuery({
+    queryKey: ['documents', 'picker', '', true],
+    queryFn: () =>
+      api<Paginated<DocumentSummary>>('/documents?limit=50&sortBy=uploadedAt&sortDir=desc&status=PROCESSED'),
   });
 
   const historyListQuery = useQuery({
@@ -659,6 +658,8 @@ export function ComparePage() {
       return;
     }
     if (detailQuery.data && !streaming) {
+      setManualData(null);
+      setManualError(null);
       setCompareData(detailQuery.data);
       setSelected(detailQuery.data.availableDocumentIds ?? detailQuery.data.documentIds ?? []);
       setFocus(detailQuery.data.focus ?? '');
@@ -677,11 +678,155 @@ export function ComparePage() {
     }
   };
 
+  const runManualCompare = useCallback(
+    async (overrideIds?: string[]) => {
+      const targetIds = Array.from(new Set(overrideIds ?? selected)).slice(0, 10);
+      if (targetIds.length < 2 || streaming || manualLoading) return;
+
+      setManualLoading(true);
+      setManualError(null);
+      setStreamError(null);
+      setSelected(targetIds);
+
+      const next = new URLSearchParams(params);
+      next.delete('comparisonId');
+      next.delete('documentId');
+      next.set('mode', 'manual');
+      next.set('documentIds', targetIds.join(','));
+      setParams(next, { replace: true });
+      scrollToResult();
+
+      try {
+        const result = await api<ManualComparisonResponse>('/analysis/compare/manual', {
+          method: 'POST',
+          json: { documentIds: targetIds },
+        });
+        setCompareData(null);
+        previousCompareRef.current = null;
+        setManualData(result);
+      } catch (err) {
+        const message = errorText(err, 'Could not load manual side-by-side comparison.');
+        setManualError(message);
+        notify.error(message);
+      } finally {
+        setManualLoading(false);
+      }
+    },
+    [selected, streaming, manualLoading, params, setParams],
+  );
+
+  const runCompare = useCallback(
+    async (overrideIds?: string[], overrideFocus?: string | null, refresh = false) => {
+      const targetIds = overrideIds ?? selected;
+      const targetFocus = overrideFocus !== undefined ? overrideFocus ?? '' : focus;
+      if (targetIds.length < 2 || targetIds.length > 4 || streaming) return;
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      previousCompareRef.current = compareData;
+      setStreaming(true);
+      setStreamError(null);
+      setManualError(null);
+      setStageMessage(
+        refresh
+          ? `Generating fresh AI comparison across ${targetIds.length} judgments...`
+          : `Checking saved comparisons for ${targetIds.length} judgments...`,
+      );
+      if (!refresh) {
+        setCompareData(null);
+        const next = new URLSearchParams(params);
+        next.delete('comparisonId');
+        next.delete('mode');
+        next.delete('documentIds');
+        setParams(next, { replace: true });
+      }
+      scrollToResult();
+
+      await streamApi(
+        '/analysis/compare/stream',
+        { documentIds: targetIds, focus: targetFocus.trim() || undefined, refresh },
+        {
+          onStage: ({ message }) => {
+            if (!controller.signal.aborted && message) setStageMessage(message);
+          },
+          onPartial: (payload) => {
+            if (controller.signal.aborted || !payload.comparison) return;
+            setManualData(null);
+            setCompareData({
+              comparison: payload.comparison as ComparisonPayload,
+              citations: [],
+              insufficientEvidence: false,
+              generatedAt: new Date().toISOString(),
+            });
+          },
+          onDone: (payload) => {
+            if (controller.signal.aborted) return;
+            const completed = payload as unknown as ComparisonResponse;
+            setManualData(null);
+            setCompareData(completed);
+            previousCompareRef.current = completed;
+            setStreaming(false);
+            setStageMessage('');
+            if (completed.id) {
+              queryClient.setQueryData(['analysis', 'comparison', completed.id], completed);
+              const next = new URLSearchParams(params);
+              next.delete('documentId');
+              next.delete('documentIds');
+              next.delete('mode');
+              next.set('comparisonId', completed.id);
+              setParams(next, { replace: true });
+            }
+            if (refresh) notify.success('New comparison version saved to history');
+            void queryClient.invalidateQueries({ queryKey: ['analysis', 'comparisons'] });
+          },
+          onError: (message) => {
+            if (controller.signal.aborted) return;
+            if (previousCompareRef.current) {
+              setCompareData(previousCompareRef.current);
+            }
+            setStreamError(message);
+            setStreaming(false);
+            setStageMessage('');
+            notify.error(message);
+          },
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setStreaming(false);
+    },
+    [selected, focus, streaming, compareData, params, setParams, queryClient],
+  );
+
+  useEffect(() => {
+    if (comparisonIdParam || streaming || manualLoading) return;
+    const urlIds = parseDocumentIdsParam(documentIdsParam, null);
+    if (urlIds.length < 2) return;
+
+    if (modeParam === 'manual') {
+      const key = `manual:${urlIds.join(',')}`;
+      if (autoLaunchRef.current !== key && !manualData) {
+        autoLaunchRef.current = key;
+        void runManualCompare(urlIds);
+      }
+    } else if (modeParam === 'ai' && urlIds.length <= 4) {
+      const key = `ai:${urlIds.join(',')}`;
+      if (autoLaunchRef.current !== key && !compareData) {
+        autoLaunchRef.current = key;
+        void runCompare(urlIds, focus, false);
+      }
+    }
+  }, [comparisonIdParam, modeParam, documentIdsParam, streaming, manualLoading, manualData, compareData, focus, runManualCompare, runCompare]);
+
   const openHistoryItem = (item: ComparisonHistoryItem) => {
-    if (streaming) return;
+    if (streaming || manualLoading) return;
     setStreamError(null);
+    setManualError(null);
+    setManualData(null);
     const next = new URLSearchParams(params);
     next.delete('documentId');
+    next.delete('documentIds');
+    next.delete('mode');
     next.set('comparisonId', item.id);
     setParams(next);
     scrollToResult();
@@ -692,10 +837,14 @@ export function ComparePage() {
     setStreaming(false);
     setStageMessage('');
     setStreamError(null);
+    setManualError(null);
+    setManualData(null);
     previousCompareRef.current = null;
     setCompareData(null);
     const next = new URLSearchParams(params);
     next.delete('comparisonId');
+    next.delete('mode');
+    next.delete('documentIds');
     setParams(next);
   };
 
@@ -710,15 +859,58 @@ export function ComparePage() {
 
   const startNewComparison = () => {
     abortRef.current?.abort();
+    autoLaunchRef.current = null;
     setStreaming(false);
     setStageMessage('');
     setStreamError(null);
+    setManualError(null);
+    setManualData(null);
     previousCompareRef.current = null;
     setCompareData(null);
     setSelected([]);
     setFocus('');
     setParams(new URLSearchParams());
   };
+
+  const handleGenerateMissingSummaries = async (docIds: string[]) => {
+    if (docIds.length === 0 || generatingSummaryIds.length > 0) return;
+    setGeneratingSummaryIds(docIds);
+    let generatedCount = 0;
+    try {
+      for (const docId of docIds) {
+        await api<SummaryResponse>('/analysis/summary', {
+          method: 'POST',
+          json: { documentId: docId, refresh: false },
+        });
+        generatedCount += 1;
+        void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-cache', docId] });
+        void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-versions', docId] });
+        void queryClient.invalidateQueries({ queryKey: ['document', docId] });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['analysis', 'summaries'] });
+      if (generatedCount > 0) {
+        notify.success(`Generated ${generatedCount} missing ${generatedCount === 1 ? 'summary' : 'summaries'} (cached in DB)`);
+        await runManualCompare(manualData?.documentIds ?? selected);
+      }
+    } catch (err) {
+      notify.error(errorText(err, 'Could not generate missing judgment summary'));
+    } finally {
+      setGeneratingSummaryIds([]);
+    }
+  };
+
+  const saveSnapshotMutation = useMutation({
+    mutationFn: (documentIds: string[]) =>
+      api<ComparisonResponse>('/analysis/compare/manual/save', {
+        method: 'POST',
+        json: { documentIds },
+      }),
+    onSuccess: () => {
+      notify.success('Manual comparison snapshot saved to history');
+      void queryClient.invalidateQueries({ queryKey: ['analysis', 'comparisons'] });
+    },
+    onError: (err: Error) => notify.error(err),
+  });
 
   const deleteComparisonMutation = useMutation({
     mutationFn: (id: string) => api(`/analysis/comparisons/${id}`, { method: 'DELETE' }),
@@ -755,81 +947,6 @@ export function ComparePage() {
     onError: (err: Error) => notify.error(err),
   });
 
-  const runCompare = async (overrideIds?: string[], overrideFocus?: string | null, refresh = false) => {
-    const targetIds = overrideIds ?? selected;
-    const targetFocus = overrideFocus !== undefined ? overrideFocus ?? '' : focus;
-    if (targetIds.length < 2 || streaming) return;
-
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    previousCompareRef.current = compareData;
-    setStreaming(true);
-    setStreamError(null);
-    setStageMessage(
-      refresh
-        ? `Generating fresh AI comparison across ${targetIds.length} judgments...`
-        : `Checking saved comparisons for ${targetIds.length} judgments...`,
-    );
-    if (!refresh) {
-      setCompareData(null);
-      if (comparisonIdParam) {
-        const next = new URLSearchParams(params);
-        next.delete('comparisonId');
-        setParams(next, { replace: true });
-      }
-    }
-    scrollToResult();
-
-    await streamApi(
-      '/analysis/compare/stream',
-      { documentIds: targetIds, focus: targetFocus.trim() || undefined, refresh },
-      {
-        onStage: ({ message }) => {
-          if (!controller.signal.aborted && message) setStageMessage(message);
-        },
-        onPartial: (payload) => {
-          if (controller.signal.aborted || !payload.comparison) return;
-          setCompareData({
-            comparison: payload.comparison as ComparisonPayload,
-            citations: [],
-            insufficientEvidence: false,
-            generatedAt: new Date().toISOString(),
-          });
-        },
-        onDone: (payload) => {
-          if (controller.signal.aborted) return;
-          const completed = payload as unknown as ComparisonResponse;
-          setCompareData(completed);
-          previousCompareRef.current = completed;
-          setStreaming(false);
-          setStageMessage('');
-          if (completed.id) {
-            queryClient.setQueryData(['analysis', 'comparison', completed.id], completed);
-            const next = new URLSearchParams(params);
-            next.delete('documentId');
-            next.set('comparisonId', completed.id);
-            setParams(next, { replace: true });
-          }
-          if (refresh) notify.success('New comparison version saved to history');
-          void queryClient.invalidateQueries({ queryKey: ['analysis', 'comparisons'] });
-        },
-        onError: (message) => {
-          if (controller.signal.aborted) return;
-          if (previousCompareRef.current) {
-            setCompareData(previousCompareRef.current);
-          }
-          setStreamError(message);
-          setStreaming(false);
-          setStageMessage('');
-          notify.error(message);
-        },
-      },
-      controller.signal,
-    );
-    if (!controller.signal.aborted) setStreaming(false);
-  };
-
   const stopCompare = () => {
     abortRef.current?.abort();
     setStreaming(false);
@@ -839,8 +956,8 @@ export function ComparePage() {
     }
   };
 
-  const recentItems = recentHistoryQuery.data?.items ?? [];
-  const totalSavedCount = recentHistoryQuery.data?.pagination.total ?? 0;
+  const readyDocs = readyDocsQuery.data?.items ?? [];
+  const totalSavedCount = historyListQuery.data?.pagination.total ?? 0;
   const activeComparisonId = compareData?.id ?? comparisonIdParam;
   const missingSourceCount =
     compareData?.documentIds && compareData?.availableDocumentIds
@@ -851,62 +968,49 @@ export function ComparePage() {
     <div>
       <PageHeader
         title="Judgment comparison"
-        description="Compare two to four judgments side by side. Differences are drawn only from the text of the selected judgments, and completed comparisons are saved to your history."
+        description="Compare manually using stored per-judgment database records (0 AI tokens, up to 10 judgments) or run cached AI synthesis across 2–4 judgments."
         breadcrumbs={[{ label: 'Analysis' }, { label: 'Judgment Comparison' }]}
         actions={
-          compareData || comparisonIdParam || selected.length > 0 ? (
+          compareData || manualData || comparisonIdParam || selected.length > 0 ? (
             <>
-              {compareData || comparisonIdParam ? (
+              {selected.length >= 2 ? (
+                <>
+                  <Button size="sm" onClick={() => void runManualCompare()} loading={manualLoading} disabled={streaming}>
+                    <Columns3 /> Compare manually
+                  </Button>
+                  {selected.length <= 4 ? (
+                    <Button variant="outline" size="sm" onClick={() => void runCompare(undefined, undefined, false)} disabled={streaming || manualLoading}>
+                      <GitCompareArrows /> Compare with AI
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
+              {compareData || manualData || comparisonIdParam ? (
                 <Button variant="outline" size="sm" onClick={scrollToHistory} disabled={streaming}>
                   <History /> History{totalSavedCount > 0 ? ` (${totalSavedCount})` : ''}
                 </Button>
               ) : null}
-              <Button variant="outline" size="sm" onClick={startNewComparison} disabled={streaming}>
+              <Button variant="outline" size="sm" onClick={startNewComparison} disabled={streaming || manualLoading}>
                 <Plus /> New comparison
               </Button>
             </>
           ) : undefined
         }
       />
-      <div className="grid gap-4 xl:grid-cols-[310px_minmax(0,1fr)]">
+      <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">
-          <SelectionCard
-            documentId={selected}
+          <CompareControlsPanel
+            selected={selected}
             onChange={setSelected}
-            multiple
-            max={4}
-            label="Judgments to compare"
-            hint="Select 2 to 4 ready judgments to compare side by side."
+            readyDocuments={readyDocs}
+            focus={focus}
+            onFocusChange={setFocus}
+            streaming={streaming}
+            manualLoading={manualLoading}
+            onRunManual={() => void runManualCompare()}
+            onRunAi={() => void runCompare(undefined, undefined, false)}
+            onStopAi={stopCompare}
           />
-          <Card>
-            <CardContent className="space-y-2">
-              <label htmlFor="compare-focus" className="text-[12px] font-medium">
-                Focus (optional)
-              </label>
-              <Textarea
-                id="compare-focus"
-                rows={3}
-                value={focus}
-                onChange={(event) => setFocus(event.target.value)}
-                placeholder="e.g. standard for grant of anticipatory bail"
-              />
-              <div className="flex gap-2">
-                <Button
-                  className="flex-1"
-                  onClick={() => void runCompare(undefined, undefined, false)}
-                  loading={streaming}
-                  disabled={selected.length < 2 || streaming}
-                >
-                  <GitCompareArrows /> Compare {selected.length || ''} judgments
-                </Button>
-                {streaming ? (
-                  <Button variant="outline" onClick={stopCompare}>
-                    <Square /> Stop
-                  </Button>
-                ) : null}
-              </div>
-            </CardContent>
-          </Card>
 
           {compareData && !streaming ? (
             <Card>
@@ -917,81 +1021,6 @@ export function ComparePage() {
               </CardContent>
             </Card>
           ) : null}
-
-          <Card>
-            <CardHeader className="flex-row items-center justify-between gap-2 pb-2.5">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <History className="size-3.5 shrink-0 text-muted-foreground" />
-                <CardTitle>Comparison history</CardTitle>
-              </div>
-              {totalSavedCount > 0 ? <Badge variant="outline">{totalSavedCount}</Badge> : null}
-            </CardHeader>
-            <CardContent className="space-y-2 pt-2">
-              {recentHistoryQuery.isLoading ? (
-                <div className="space-y-1.5">
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                </div>
-              ) : recentItems.length === 0 ? (
-                <p className="text-[11.5px] text-muted-foreground">
-                  Completed comparisons are saved here automatically so you can revisit them anytime.
-                </p>
-              ) : (
-                <>
-                  <div className="scrollbar-thin max-h-72 space-y-1.5 overflow-y-auto pr-0.5">
-                    {recentItems.map((item) => {
-                      const active = activeComparisonId === item.id;
-                      return (
-                        <div
-                          key={item.id}
-                          className={cn(
-                            'group flex items-start gap-1.5 rounded-md border p-2 text-left transition-colors',
-                            active
-                              ? 'border-primary/50 bg-accent/60'
-                              : 'border-border bg-card hover:bg-muted/50',
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => openHistoryItem(item)}
-                            disabled={streaming}
-                            className="min-w-0 flex-1 text-left"
-                          >
-                            <p className="line-clamp-2 text-[12px] font-medium leading-snug text-foreground">
-                              {item.title}
-                            </p>
-                            {item.focus ? (
-                              <p className="mt-0.5 truncate text-[10.5px] text-primary">Focus: {item.focus}</p>
-                            ) : null}
-                            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10.5px] text-muted-foreground">
-                              <span>{item.caseCount} cases</span>
-                              <span>• {item.citationCount} sources</span>
-                              <span>• {relativeTime(item.createdAt)}</span>
-                            </p>
-                          </button>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`Delete comparison ${item.title}`}
-                            disabled={streaming || deleteComparisonMutation.isPending}
-                            onClick={() => setDeleteTarget(item)}
-                            className="shrink-0 text-muted-foreground hover:text-destructive"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {(compareData || comparisonIdParam || totalSavedCount > recentItems.length) ? (
-                    <Button variant="ghost" size="sm" className="w-full text-[11.5px]" onClick={showAllHistory} disabled={streaming}>
-                      View full comparison history ({totalSavedCount})
-                    </Button>
-                  ) : null}
-                </>
-              )}
-            </CardContent>
-          </Card>
         </div>
 
         <div ref={resultSectionRef} className="min-w-0 space-y-3">
@@ -1006,6 +1035,15 @@ export function ComparePage() {
             </Card>
           ) : null}
 
+          {manualError ? (
+            <Alert variant="danger" title="Manual comparison failed">
+              {manualError}{' '}
+              <button type="button" className="underline" onClick={() => void runManualCompare()}>
+                Retry
+              </button>
+            </Alert>
+          ) : null}
+
           {streamError ? (
             <Alert variant="danger" title="Comparison failed">
               {streamError}{' '}
@@ -1015,7 +1053,29 @@ export function ComparePage() {
             </Alert>
           ) : null}
 
-          {comparisonIdParam && detailQuery.isLoading && !compareData ? (
+          {manualLoading && !manualData ? (
+            <div className="space-y-3">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-64 w-full" />
+            </div>
+          ) : manualData ? (
+            <ManualComparisonMatrix
+              data={manualData}
+              generatingDocIds={generatingSummaryIds}
+              savingSnapshot={saveSnapshotMutation.isPending}
+              aiBusy={streaming}
+              onGenerateMissing={(docIds) => void handleGenerateMissingSummaries(docIds)}
+              onSaveSnapshot={() => saveSnapshotMutation.mutate(manualData.documentIds)}
+              onRunAi={() => void runCompare(manualData.documentIds, focus, false)}
+              onOpenSavedAi={(id) => {
+                const next = new URLSearchParams(params);
+                next.delete('mode');
+                next.delete('documentIds');
+                next.set('comparisonId', id);
+                setParams(next);
+              }}
+            />
+          ) : comparisonIdParam && detailQuery.isLoading && !compareData ? (
             <div className="space-y-3">
               <Skeleton className="h-16 w-full" />
               <Skeleton className="h-64 w-full" />
@@ -1041,6 +1101,7 @@ export function ComparePage() {
                         <span className="text-[13px] font-semibold text-foreground">
                           {compareData.title ?? `${compareData.comparison.cases.length} judgments compared`}
                         </span>
+                        {compareData.provider === 'manual' ? <Badge variant="outline">Manual snapshot</Badge> : null}
                         {compareData.version ? <Badge variant="outline">v{compareData.version}</Badge> : null}
                         {compareData.cached ? <Badge variant="outline">From database</Badge> : null}
                         {compareData.focus ? <Badge variant="outline">Focus: {compareData.focus}</Badge> : null}
@@ -1056,10 +1117,20 @@ export function ComparePage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {(compareData.availableDocumentIds?.length ?? selected.length) >= 2 ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void runManualCompare(compareData.availableDocumentIds ?? selected)}
+                        >
+                          <Columns3 /> Manual matrix
+                        </Button>
+                      ) : null}
                       <Button variant="outline" size="sm" onClick={showAllHistory}>
                         <History /> History
                       </Button>
-                      {(compareData.availableDocumentIds?.length ?? selected.length) >= 2 ? (
+                      {(compareData.availableDocumentIds?.length ?? selected.length) >= 2 &&
+                      (compareData.availableDocumentIds?.length ?? selected.length) <= 4 ? (
                         <Button
                           variant="outline"
                           size="sm"
@@ -1270,7 +1341,42 @@ export function ComparePage() {
                 </Card>
               ) : null}
             </>
-          ) : null}
+          ) : (
+            <EmptyState
+              title={selected.length >= 2 ? 'Ready to compare selected judgments' : 'Select judgments to compare'}
+              description={
+                selected.length >= 2
+                  ? 'Run Manual Side-by-Side Comparison directly from stored database records (0 AI tokens) or generate a deep AI synthesis.'
+                  : 'Select 2 or more ready judgments on the left, or compare your ready judgments side-by-side in one click without spending AI tokens.'
+              }
+              icon={<Columns3 className="size-5" />}
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {selected.length >= 2 ? (
+                    <>
+                      <Button size="sm" onClick={() => void runManualCompare()} loading={manualLoading} disabled={streaming}>
+                        <Columns3 /> Compare {selected.length} manually (0 AI)
+                      </Button>
+                      {selected.length <= 4 ? (
+                        <Button size="sm" variant="outline" onClick={() => void runCompare(undefined, undefined, false)} disabled={streaming || manualLoading}>
+                          <GitCompareArrows /> Compare with AI
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : readyDocs.length >= 2 ? (
+                    <Button
+                      size="sm"
+                      onClick={() => void runManualCompare(readyDocs.slice(0, 10).map((doc) => doc.id))}
+                      loading={manualLoading}
+                      disabled={streaming}
+                    >
+                      <Columns3 /> Compare {Math.min(readyDocs.length, 10)} ready judgments manually (0 AI)
+                    </Button>
+                  ) : null}
+                </div>
+              }
+            />
+          )}
 
           <section ref={historySectionRef} aria-label="Comparison history section">
             <ComparisonHistorySection
@@ -1283,7 +1389,7 @@ export function ComparePage() {
               }}
               onPageChange={setHistoryPage}
               activeComparisonId={activeComparisonId}
-              disabled={streaming || deleteComparisonMutation.isPending}
+              disabled={streaming || manualLoading || deleteComparisonMutation.isPending}
               onOpen={openHistoryItem}
               onRecompare={(item) => void runCompare(item.documentIds, item.focus ?? '', true)}
               onDelete={setDeleteTarget}

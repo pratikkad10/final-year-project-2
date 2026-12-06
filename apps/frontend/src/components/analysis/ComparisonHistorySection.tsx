@@ -2,7 +2,7 @@ import { Search, Trash2, RefreshCw } from 'lucide-react';
 import { quantity } from '@/lib/notify';
 import { cn, formatDateTime } from '@/lib/utils';
 import type { ComparisonHistoryItem, Paginated } from '@/types/api';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, Skeleton } from '@/components/ui/card';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { PaginationBar } from '@/components/ui/table';
 
@@ -49,10 +49,16 @@ export function ComparisonHistorySection({
 
   if (items.length === 0 && search.trim().length === 0) {
     return (
-      <EmptyState
-        title="Nothing compared yet"
-        description="Select two to four judgments and run the comparison. Repeated comparisons load from the database without re-running AI, and every run stays saved here."
-      />
+      <Card>
+        <CardHeader>
+          <CardTitle>Comparison history</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-[12px] text-muted-foreground">
+            No saved comparisons yet. Completed AI syntheses and any saved manual snapshots appear here for reuse without extra AI calls.
+          </p>
+        </CardContent>
+      </Card>
     );
   }
 
@@ -115,6 +121,7 @@ export function ComparisonHistorySection({
                       >
                         {item.title}
                       </button>
+                      {item.provider === 'manual' ? <Badge variant="outline">Manual</Badge> : null}
                       {item.version ? <Badge variant="outline">v{item.version}</Badge> : null}
                       {isActive ? <Badge variant="primary" dot>Viewing</Badge> : null}
                     </div>

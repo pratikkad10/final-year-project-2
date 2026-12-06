@@ -9,6 +9,7 @@ import {
   activateSummaryVersion,
   analysePrecedents,
   analysisOverview,
+  buildManualComparison,
   clearComparisons,
   compareDocuments,
   deleteComparison,
@@ -24,6 +25,7 @@ import {
   getTimeline,
   listComparisons,
   listSummaries,
+  saveManualComparisonSnapshot,
   streamComparison,
   streamSummary,
 } from './analysis.service';
@@ -40,6 +42,10 @@ const compareSchema = z.object({
   documentIds: z.array(z.string().uuid()).min(2).max(4),
   focus: z.string().trim().max(500).optional(),
   refresh: z.boolean().optional().default(false),
+});
+
+const manualCompareSchema = z.object({
+  documentIds: z.array(z.string().uuid()).min(2).max(10),
 });
 
 const documentSchema = z.object({ documentId: z.string().uuid() });
@@ -162,6 +168,26 @@ analysisRouter.delete(
     const user = currentUser(req);
     const result = await deleteSummaryVersion(user.id, req.params.documentId, req.params.versionId);
     await auditFromRequest(req, 'analysis.summary_version_deleted', 'Document', req.params.documentId);
+    res.json(result);
+  }),
+);
+
+analysisRouter.post(
+  '/compare/manual',
+  validate(manualCompareSchema),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    res.json(await buildManualComparison(user.id, req.body.documentIds));
+  }),
+);
+
+analysisRouter.post(
+  '/compare/manual/save',
+  validate(manualCompareSchema),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const result = await saveManualComparisonSnapshot(user.id, req.body.documentIds);
+    await auditFromRequest(req, 'analysis.manual_comparison_saved', 'JudgmentComparison', result.id);
     res.json(result);
   }),
 );

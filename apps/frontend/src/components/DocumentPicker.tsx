@@ -242,12 +242,14 @@ export function DocumentPicker({
   max = 50,
   onlyProcessed = true,
   className,
+  listMaxHeightClass = 'max-h-64',
 }: {
   selected: string[];
   onChange: (ids: string[]) => void;
   max?: number;
   onlyProcessed?: boolean;
   className?: string;
+  listMaxHeightClass?: string;
 }) {
   const [query, setQuery] = useState('');
 
@@ -296,7 +298,7 @@ export function DocumentPicker({
         ) : null}
       </div>
 
-      <div className="scrollbar-thin mt-2 max-h-64 overflow-y-auto rounded-md border border-border">
+      <div className={cn('scrollbar-thin mt-2 overflow-y-auto rounded-md border border-border', listMaxHeightClass)}>
         {isLoading ? (
           <div className="space-y-1 p-2">
             {[0, 1, 2].map((index) => (

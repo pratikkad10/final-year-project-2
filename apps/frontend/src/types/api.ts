@@ -368,6 +368,56 @@ export interface ComparisonHistoryItem {
   updatedAt: string;
 }
 
+export interface ManualComparisonOverlapItem {
+  label: string;
+  documentIds: string[];
+  documentTitles: string[];
+}
+
+export interface ManualComparisonCase {
+  documentId: string;
+  title: string;
+  pageCount: number;
+  court: string | null;
+  caseNumber: string | null;
+  decisionDate: string | null;
+  judges: string[];
+  parties: string;
+  acts: string[];
+  sections: string[];
+  keywords: string[];
+  hasSummary: boolean;
+  summaryVersion: number | null;
+  summaryProvider: string | null;
+  summaryModel: string | null;
+  caseOverview: string;
+  facts: string;
+  legalIssues: string[];
+  arguments: string;
+  provisions: string[];
+  reasoning: string;
+  decision: string;
+  observations: string[];
+  citations: CitationItem[];
+  entityCount: number;
+  timelineCount: number;
+}
+
+export interface ManualComparisonResponse {
+  mode: 'manual';
+  documentIds: string[];
+  documentTitles: string[];
+  missingSummaryDocumentIds: string[];
+  savedAiComparisonId: string | null;
+  cases: ManualComparisonCase[];
+  overlaps: {
+    sharedProvisions: ManualComparisonOverlapItem[];
+    sharedJudges: ManualComparisonOverlapItem[];
+    sharedKeywords: ManualComparisonOverlapItem[];
+  };
+  generatedAt: string;
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;
