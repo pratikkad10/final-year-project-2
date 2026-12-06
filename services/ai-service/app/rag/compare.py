@@ -2,16 +2,24 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 import json
+import logging
 
 from app.citations.verify import attribute_supporting_chunks, cited_chunk_ids, strip_preview_markers
 from app.core.config import Settings
-from app.core.errors import ProviderRequestFailed
+from app.core.errors import ProviderNotConfigured, ProviderQuotaExhausted, ProviderRequestFailed
 from app.providers import build_llm
-from app.providers.base import Usage
+from app.providers.base import LLMResponse, Usage
 from app.rag.extractive import extractive_comparison
 from app.rag.prompts import COMPARE_SYSTEM, build_compare_prompt
-from app.rag.summary import parse_json_object, parse_partial_json
+from app.rag.structured_output import (
+    ComparisonOutputSchema,
+    complete_structured,
+    finalize_or_recover_streamed_output,
+    parse_partial_json,
+)
 from app.retrieval.context import format_context, select_context
+
+logger = logging.getLogger(__name__)
 
 
 def _prepare_documents(documents: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -74,15 +82,15 @@ def _coerce_comparison(
 
 
 def _finalize_comparison_payload(
-    raw_text: str,
+    comparison_model: ComparisonOutputSchema,
+    prepared: list[dict],
     all_chunks: list[dict],
     *,
     provider: str,
     model: str,
     usage: Usage,
 ) -> dict:
-    data = parse_json_object(raw_text)
-    comparison = _coerce_comparison(data)
+    comparison = comparison_model.to_payload_dict(prepared)
     allowed = {str(chunk.get("id")) for chunk in all_chunks if chunk.get("id")}
     serialized = json.dumps(comparison)
     citations = cited_chunk_ids(serialized, allowed) or attribute_supporting_chunks(
@@ -113,15 +121,22 @@ async def generate_comparison(
         )
 
     llm = build_llm(settings)
-    response = await llm.complete(
-        COMPARE_SYSTEM,
-        build_compare_prompt(prepared, focus),
-        max_tokens=3200,
+    user_prompt = build_compare_prompt(prepared, focus)
+    comparison_model, response = await complete_structured(
+        llm,
+        system=COMPARE_SYSTEM,
+        user=user_prompt,
+        schema_cls=ComparisonOutputSchema,
+        schema_name="judgment_comparison",
+        description="Structured side-by-side comparison of 2 to 4 court judgments.",
+        wrapper_keys=("comparison", "data", "result", "output"),
+        max_tokens=6000,
         temperature=0.05,
-        json_mode=True,
+        context_label="comparison",
     )
     return _finalize_comparison_payload(
-        response.text,
+        comparison_model,
+        prepared,
         all_chunks,
         provider=response.provider,
         model=response.model,
@@ -149,40 +164,59 @@ async def stream_comparison_events(
         return
 
     llm = build_llm(settings)
+    user_prompt = build_compare_prompt(prepared, focus)
     yield ("stage", {"stage": "generating", "message": "Comparing holdings, issues, and outcomes..."})
     # Emit the initial side-by-side table skeleton immediately so the user sees the layout right away.
     yield ("partial", {"comparison": _coerce_comparison({}, prepared, clean_preview=True)})
 
     buf = ""
     last_emit_len = 0
-    final_response = None
-    async for item in llm.stream_complete(
-        COMPARE_SYSTEM,
-        build_compare_prompt(prepared, focus),
-        max_tokens=3200,
-        temperature=0.05,
-        json_mode=True,
-    ):
-        if item["type"] == "token":
-            buf += str(item["text"])
-            if len(buf) - last_emit_len >= 100:
-                partial = parse_partial_json(buf)
-                if partial:
-                    last_emit_len = len(buf)
-                    yield ("partial", {"comparison": _coerce_comparison(partial, prepared, clean_preview=True)})
-        elif item["type"] == "done":
-            final_response = item["response"]
+    final_response: LLMResponse | None = None
+    try:
+        async for item in llm.stream_complete(
+            COMPARE_SYSTEM,
+            user_prompt,
+            max_tokens=6000,
+            temperature=0.05,
+            json_mode=True,
+        ):
+            if item["type"] == "token":
+                buf += str(item["text"])
+                if len(buf) - last_emit_len >= 100:
+                    partial = parse_partial_json(buf)
+                    if partial:
+                        last_emit_len = len(buf)
+                        yield ("partial", {"comparison": _coerce_comparison(partial, prepared, clean_preview=True)})
+            elif item["type"] == "done":
+                final_response = item["response"]
+    except (ProviderQuotaExhausted, ProviderNotConfigured):
+        raise
+    except ProviderRequestFailed as exc:
+        logger.warning("Streaming comparison interrupted, falling back to structured completion: %s", exc)
+        yield ("stage", {"stage": "validating", "message": "Finalizing structured comparison output..."})
 
-    if final_response is None:
-        raise ProviderRequestFailed("The language model did not complete the comparison")
+    comparison_model, resolved_response = await finalize_or_recover_streamed_output(
+        llm,
+        streamed_response=final_response,
+        system=COMPARE_SYSTEM,
+        user=user_prompt,
+        schema_cls=ComparisonOutputSchema,
+        schema_name="judgment_comparison",
+        description="Structured side-by-side comparison of 2 to 4 court judgments.",
+        wrapper_keys=("comparison", "data", "result", "output"),
+        max_tokens=6000,
+        temperature=0.05,
+        context_label="comparison",
+    )
 
     yield (
         "done",
         _finalize_comparison_payload(
-            final_response.text,
+            comparison_model,
+            prepared,
             all_chunks,
-            provider=final_response.provider,
-            model=final_response.model,
-            usage=final_response.usage,
+            provider=resolved_response.provider,
+            model=resolved_response.model,
+            usage=resolved_response.usage,
         ),
     )

@@ -1,4 +1,5 @@
-import type { EntityType, RelationshipType } from '@prisma/client';
+import crypto from 'node:crypto';
+import type { EntityType, Prisma, RelationshipType } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { aiClient } from '../../services/aiClient.service';
 import type { AIUsage, ComparisonResult, SummaryPayload, SummaryResult } from '../../services/ai.types';
@@ -29,6 +30,10 @@ const ENTITY_TYPES: EntityType[] = [
   'OTHER',
 ];
 
+function asJsonValue(value: unknown): Prisma.InputJsonValue {
+  return value as unknown as Prisma.InputJsonValue;
+}
+
 async function ownedProcessedDocument(userId: string, documentId: string) {
   const doc = await prisma.document.findFirst({
     where: { id: documentId, ownerId: userId, deletedAt: null },
@@ -40,6 +45,14 @@ async function ownedProcessedDocument(userId: string, documentId: string) {
     throw new ValidationError('This judgment must be processed before it can be analysed');
   }
   return doc;
+}
+
+function hasValidCachedSummary(rawSummary: unknown): boolean {
+  if (!rawSummary || typeof rawSummary !== 'object') return false;
+  const obj = rawSummary as Record<string, unknown>;
+  return ['caseOverview', 'parties', 'facts', 'arguments', 'reasoning', 'decision'].some(
+    (field) => typeof obj[field] === 'string' && obj[field].trim().length > 0,
+  );
 }
 
 function applyComparisonCitations(
@@ -87,13 +100,32 @@ function applyComparisonCitations(
   };
 }
 
+interface CachedSummaryMeta {
+  cached: boolean;
+  version: number;
+  versionCount: number;
+  versionId?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  generatedAt?: string | null;
+}
+
 async function hydrateCachedSummary(
   userId: string,
   documentId: string,
   rawSummary: unknown,
+  storedCitations?: unknown,
+  meta?: CachedSummaryMeta,
 ): Promise<Record<string, unknown>> {
-  const cached = rawSummary as Partial<SummaryPayload> & { citations?: VerifiedCitation[] };
-  let cachedCitations = Array.isArray(cached.citations) ? cached.citations : [];
+  const cached = rawSummary as Partial<SummaryPayload> & {
+    citations?: VerifiedCitation[];
+    generatedAt?: string;
+  };
+  let cachedCitations = Array.isArray(storedCitations)
+    ? (storedCitations as VerifiedCitation[])
+    : Array.isArray(cached.citations)
+      ? cached.citations
+      : [];
   if (cachedCitations.length === 0) {
     const evidence = await sampleDocumentEvidence(userId, documentId, 40);
     const inferredIds = inferSupportingChunkIds(JSON.stringify(cached), evidence, 6);
@@ -102,16 +134,99 @@ async function hydrateCachedSummary(
     }
   }
   const normalized = applySummaryCitations(cached, cachedCitations);
-  return normalizeStoredSummary({
+  const cleaned = normalizeStoredSummary({
     ...normalized.summary,
     citations: normalized.citations,
     insufficientEvidence: false,
   }) as Record<string, unknown>;
+
+  return {
+    ...cleaned,
+    generatedAt: meta?.generatedAt ?? (typeof cached.generatedAt === 'string' ? cached.generatedAt : new Date().toISOString()),
+    cached: meta?.cached ?? true,
+    version: meta?.version ?? 1,
+    versionCount: meta?.versionCount ?? 1,
+    ...(meta?.versionId ? { versionId: meta.versionId } : {}),
+    provider: meta?.provider ?? null,
+    model: meta?.model ?? null,
+  };
+}
+
+export async function getCachedSummary(userId: string, documentId: string) {
+  const doc = await ownedProcessedDocument(userId, documentId);
+  const summaryDelegate = prisma.judgmentSummary;
+
+  if (summaryDelegate?.findFirst) {
+    const [activeRow, totalCount] = await Promise.all([
+      summaryDelegate.findFirst({
+        where: { documentId, ownerId: userId, isActive: true },
+        orderBy: { version: 'desc' },
+      }),
+      summaryDelegate.count({ where: { documentId, ownerId: userId } }),
+    ]);
+
+    const matchesSource =
+      !activeRow?.sourceProcessedAt ||
+      !doc.processedAt ||
+      activeRow.sourceProcessedAt.getTime() === doc.processedAt.getTime();
+
+    if (activeRow && matchesSource && hasValidCachedSummary(activeRow.summary)) {
+      const hydrated = await hydrateCachedSummary(
+        userId,
+        documentId,
+        activeRow.summary,
+        activeRow.citations,
+        {
+          cached: true,
+          version: activeRow.version,
+          versionCount: totalCount || activeRow.version,
+          versionId: activeRow.id,
+          provider: activeRow.provider,
+          model: activeRow.model,
+          generatedAt: activeRow.createdAt.toISOString(),
+        },
+      );
+      return { exists: true as const, summary: hydrated };
+    }
+  }
+
+  if (doc.summary && hasValidCachedSummary(doc.summary)) {
+    const hydrated = await hydrateCachedSummary(userId, documentId, doc.summary, undefined, {
+      cached: true,
+      version: 1,
+      versionCount: 1,
+    });
+
+    if (summaryDelegate?.count && summaryDelegate.create) {
+      const existingCount = await summaryDelegate.count({ where: { documentId, ownerId: userId } });
+      if (existingCount === 0) {
+        const rawCitations = Array.isArray(hydrated.citations) ? hydrated.citations : [];
+        const created = await summaryDelegate.create({
+          data: {
+            ownerId: userId,
+            documentId,
+            version: 1,
+            isActive: true,
+            summary: asJsonValue(hydrated),
+            citations: asJsonValue(rawCitations),
+            insufficientEvidence: false,
+            sourceProcessedAt: doc.processedAt,
+          },
+        });
+        hydrated.versionId = created.id;
+      }
+    }
+
+    return { exists: true as const, summary: hydrated };
+  }
+
+  return { exists: false as const, summary: null };
 }
 
 async function persistGeneratedSummary(
   userId: string,
   documentId: string,
+  docProcessedAt: Date | null,
   result: SummaryResult,
   evidence: Awaited<ReturnType<typeof sampleDocumentEvidence>>,
   startedAt: number,
@@ -122,21 +237,75 @@ async function persistGeneratedSummary(
       : inferSupportingChunkIds(JSON.stringify(result.summary), evidence, 6);
   const verification = await verifyCitations(citedIds, evidence, userId);
   const formatted = applySummaryCitations(result.summary, verification.citations);
+  const generatedAt = new Date().toISOString();
   const summary = {
     ...formatted.summary,
     citations: formatted.citations,
     insufficientEvidence: false,
-    generatedAt: new Date().toISOString(),
+    generatedAt,
   };
 
-  await prisma.document.update({
-    where: { id: documentId },
-    data: {
-      summary: summary as never,
-      keyIssues: (Array.isArray(formatted.summary.legalIssues) ? formatted.summary.legalIssues : []).slice(0, 20),
-      decision: typeof formatted.summary.decision === 'string' ? formatted.summary.decision.slice(0, 5000) : null,
-    },
-  });
+  const keyIssues = (Array.isArray(formatted.summary.legalIssues) ? formatted.summary.legalIssues : []).slice(0, 20);
+  const decision = typeof formatted.summary.decision === 'string' ? formatted.summary.decision.slice(0, 5000) : null;
+
+  let version = 1;
+  let versionCount = 1;
+  let versionId: string | null = null;
+  const summaryDelegate = prisma.judgmentSummary;
+
+  if (summaryDelegate?.findFirst && summaryDelegate.create && summaryDelegate.updateMany) {
+    const latest = await summaryDelegate.findFirst({
+      where: { documentId, ownerId: userId },
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
+    version = (latest?.version ?? 0) + 1;
+    versionCount = version;
+    versionId = crypto.randomUUID();
+
+    await prisma.$transaction([
+      summaryDelegate.updateMany({
+        where: { documentId, ownerId: userId, isActive: true },
+        data: { isActive: false },
+      }),
+      summaryDelegate.create({
+        data: {
+          id: versionId,
+          ownerId: userId,
+          documentId,
+          version,
+          isActive: true,
+          summary: asJsonValue(summary),
+          citations: asJsonValue(formatted.citations),
+          insufficientEvidence: false,
+          provider: result.provider,
+          model: result.model,
+          promptTokens: result.usage?.promptTokens ?? 0,
+          completionTokens: result.usage?.completionTokens ?? 0,
+          totalTokens: result.usage?.totalTokens ?? 0,
+          sourceProcessedAt: docProcessedAt,
+        },
+      }),
+      prisma.document.update({
+        where: { id: documentId },
+        data: {
+          summary: asJsonValue(summary),
+          keyIssues,
+          decision,
+        },
+      }),
+    ]);
+    versionCount = await summaryDelegate.count({ where: { documentId, ownerId: userId } });
+  } else {
+    await prisma.document.update({
+      where: { id: documentId },
+      data: {
+        summary: asJsonValue(summary),
+        keyIssues,
+        decision,
+      },
+    });
+  }
 
   await logAIUsage({
     userId,
@@ -149,22 +318,33 @@ async function persistGeneratedSummary(
     success: true,
   });
 
-  return summary;
+  return {
+    ...summary,
+    cached: false,
+    version,
+    versionCount,
+    ...(versionId ? { versionId } : {}),
+    provider: result.provider,
+    model: result.model,
+  };
 }
 
 export async function generateSummary(userId: string, documentId: string, refresh = false) {
-  const doc = await ownedProcessedDocument(userId, documentId);
-  if (doc.summary && !refresh) {
-    return hydrateCachedSummary(userId, documentId, doc.summary);
+  if (!refresh) {
+    const cached = await getCachedSummary(userId, documentId);
+    if (cached.exists && cached.summary) {
+      return cached.summary;
+    }
   }
 
+  const doc = await ownedProcessedDocument(userId, documentId);
   const evidence = await sampleDocumentEvidence(userId, documentId, 40);
   if (evidence.length === 0) {
     throw new ValidationError('No extracted passages are available for this judgment');
   }
 
   const startedAt = Date.now();
-  let result;
+  let result: SummaryResult;
   try {
     result = await aiClient.summarize(doc.title, evidence);
   } catch (err) {
@@ -181,7 +361,7 @@ export async function generateSummary(userId: string, documentId: string, refres
     throw err;
   }
 
-  return persistGeneratedSummary(userId, documentId, result, evidence, startedAt);
+  return persistGeneratedSummary(userId, documentId, doc.processedAt, result, evidence, startedAt);
 }
 
 export async function streamSummary(
@@ -191,13 +371,16 @@ export async function streamSummary(
   onEvent: (event: string, data: Record<string, unknown>) => void,
   signal?: AbortSignal,
 ) {
-  const doc = await ownedProcessedDocument(userId, documentId);
-  if (doc.summary && !refresh) {
-    const cached = await hydrateCachedSummary(userId, documentId, doc.summary);
-    onEvent('done', cached);
-    return cached;
+  if (!refresh) {
+    const cached = await getCachedSummary(userId, documentId);
+    if (cached.exists && cached.summary) {
+      onEvent('stage', { stage: 'cached', message: 'Loaded saved summary from database.' });
+      onEvent('done', cached.summary);
+      return cached.summary;
+    }
   }
 
+  const doc = await ownedProcessedDocument(userId, documentId);
   onEvent('stage', { stage: 'sampling', message: 'Sampling passages across the judgment...' });
   const evidence = await sampleDocumentEvidence(userId, documentId, 40);
   if (evidence.length === 0) {
@@ -234,9 +417,214 @@ export async function streamSummary(
     throw new Error('The AI service did not complete the summary');
   }
 
-  const summary = await persistGeneratedSummary(userId, documentId, finalResult, evidence, startedAt);
+  const summary = await persistGeneratedSummary(userId, documentId, doc.processedAt, finalResult, evidence, startedAt);
   onEvent('done', summary as unknown as Record<string, unknown>);
   return summary;
+}
+
+export async function listSummaries(
+  userId: string,
+  options: { page: number; limit: number; skip: number; take: number; query?: string },
+) {
+  const search = options.query?.trim();
+  const where: Prisma.JudgmentSummaryWhereInput = {
+    ownerId: userId,
+    isActive: true,
+    document: {
+      deletedAt: null,
+      ...(search ? { title: { contains: search, mode: 'insensitive' } } : {}),
+    },
+  };
+
+  const [rows, total] = await Promise.all([
+    prisma.judgmentSummary.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: options.skip,
+      take: options.take,
+      include: {
+        document: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            metadata: { select: { court: true, caseNumber: true, decisionDate: true } },
+            _count: { select: { summaries: true } },
+          },
+        },
+      },
+    }),
+    prisma.judgmentSummary.count({ where }),
+  ]);
+
+  const items = rows.map((row) => {
+    const raw = row.summary as Partial<SummaryPayload> | null;
+    const citations = Array.isArray(row.citations) ? row.citations : [];
+    const overview = typeof raw?.caseOverview === 'string' ? raw.caseOverview : '';
+    const decision = typeof raw?.decision === 'string' ? raw.decision : '';
+    const issueCount = Array.isArray(raw?.legalIssues) ? raw.legalIssues.length : 0;
+
+    return {
+      id: row.id,
+      documentId: row.documentId,
+      documentTitle: row.document.title,
+      court: row.document.metadata?.court ?? null,
+      caseNumber: row.document.metadata?.caseNumber ?? null,
+      decisionDate: row.document.metadata?.decisionDate ? row.document.metadata.decisionDate.toISOString() : null,
+      version: row.version,
+      versionCount: row.document._count.summaries,
+      overviewPreview: overview.slice(0, 220),
+      decisionPreview: decision.slice(0, 160),
+      issueCount,
+      citationCount: citations.length,
+      provider: row.provider,
+      model: row.model,
+      totalTokens: row.totalTokens,
+      createdAt: row.createdAt.toISOString(),
+    };
+  });
+
+  return paginated(items, total, options.page, options.limit);
+}
+
+export async function getSummaryVersions(userId: string, documentId: string) {
+  const doc = await ownedProcessedDocument(userId, documentId);
+  const rows = await prisma.judgmentSummary.findMany({
+    where: { documentId, ownerId: userId },
+    orderBy: { version: 'desc' },
+  });
+
+  if (rows.length === 0 && doc.summary && hasValidCachedSummary(doc.summary)) {
+    const cached = await getCachedSummary(userId, documentId);
+    if (cached.exists) {
+      const updatedRows = await prisma.judgmentSummary.findMany({
+        where: { documentId, ownerId: userId },
+        orderBy: { version: 'desc' },
+      });
+      return {
+        documentId,
+        documentTitle: doc.title,
+        versions: updatedRows.map((row) => ({
+          id: row.id,
+          version: row.version,
+          isActive: row.isActive,
+          summary: normalizeStoredSummary(row.summary) as SummaryPayload & {
+            citations: VerifiedCitation[];
+            insufficientEvidence: boolean;
+            generatedAt?: string;
+          },
+          citations: Array.isArray(row.citations) ? (row.citations as unknown as VerifiedCitation[]) : [],
+          provider: row.provider,
+          model: row.model,
+          totalTokens: row.totalTokens,
+          createdAt: row.createdAt.toISOString(),
+        })),
+      };
+    }
+  }
+
+  return {
+    documentId,
+    documentTitle: doc.title,
+    versions: rows.map((row) => ({
+      id: row.id,
+      version: row.version,
+      isActive: row.isActive,
+      summary: normalizeStoredSummary(row.summary) as SummaryPayload & {
+        citations: VerifiedCitation[];
+        insufficientEvidence: boolean;
+        generatedAt?: string;
+      },
+      citations: Array.isArray(row.citations) ? (row.citations as unknown as VerifiedCitation[]) : [],
+      provider: row.provider,
+      model: row.model,
+      totalTokens: row.totalTokens,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+}
+
+export async function activateSummaryVersion(userId: string, documentId: string, versionId: string) {
+  await ownedProcessedDocument(userId, documentId);
+  const target = await prisma.judgmentSummary.findFirst({
+    where: { id: versionId, documentId, ownerId: userId },
+  });
+  if (!target) throw new NotFoundError('Summary version');
+
+  const rawSummary = target.summary as Partial<SummaryPayload>;
+  const keyIssues = (Array.isArray(rawSummary.legalIssues) ? rawSummary.legalIssues : []).slice(0, 20);
+  const decision = typeof rawSummary.decision === 'string' ? rawSummary.decision.slice(0, 5000) : null;
+
+  await prisma.$transaction([
+    prisma.judgmentSummary.updateMany({
+      where: { documentId, ownerId: userId, isActive: true },
+      data: { isActive: false },
+    }),
+    prisma.judgmentSummary.update({
+      where: { id: target.id },
+      data: { isActive: true },
+    }),
+    prisma.document.update({
+      where: { id: documentId },
+      data: {
+        summary: asJsonValue(target.summary),
+        keyIssues,
+        decision,
+      },
+    }),
+  ]);
+
+  const totalCount = await prisma.judgmentSummary.count({ where: { documentId, ownerId: userId } });
+  return hydrateCachedSummary(userId, documentId, target.summary, target.citations, {
+    cached: true,
+    version: target.version,
+    versionCount: totalCount,
+    versionId: target.id,
+    provider: target.provider,
+    model: target.model,
+    generatedAt: target.createdAt.toISOString(),
+  });
+}
+
+export async function deleteSummaryVersion(userId: string, documentId: string, versionId: string) {
+  await ownedProcessedDocument(userId, documentId);
+  const target = await prisma.judgmentSummary.findFirst({
+    where: { id: versionId, documentId, ownerId: userId },
+  });
+  if (!target) throw new NotFoundError('Summary version');
+
+  await prisma.judgmentSummary.delete({ where: { id: target.id } });
+
+  if (target.isActive) {
+    const replacement = await prisma.judgmentSummary.findFirst({
+      where: { documentId, ownerId: userId },
+      orderBy: { version: 'desc' },
+    });
+    if (replacement) {
+      const raw = replacement.summary as Partial<SummaryPayload>;
+      await prisma.$transaction([
+        prisma.judgmentSummary.update({
+          where: { id: replacement.id },
+          data: { isActive: true },
+        }),
+        prisma.document.update({
+          where: { id: documentId },
+          data: {
+            summary: asJsonValue(replacement.summary),
+            keyIssues: (Array.isArray(raw.legalIssues) ? raw.legalIssues : []).slice(0, 20),
+            decision: typeof raw.decision === 'string' ? raw.decision.slice(0, 5000) : null,
+          },
+        }),
+      ]);
+    } else {
+      await prisma.document.update({
+        where: { id: documentId },
+        data: { summary: null as unknown as Prisma.InputJsonValue, keyIssues: [], decision: null },
+      });
+    }
+  }
+
+  return { deleted: true, activeUpdated: target.isActive };
 }
 
 function shortenTitle(value: string, maxLength = 54): string {
@@ -252,7 +640,40 @@ function buildComparisonTitle(titles: string[]): string {
   return `${shortenTitle(titles[0], 42)} vs ${shortenTitle(titles[1], 42)} (+${titles.length - 2} more)`;
 }
 
-async function prepareComparisonInputs(userId: string, documentIds: string[]) {
+function buildComparisonCacheKey(documentIds: string[], focus?: string | null): string {
+  const sortedIds = Array.from(new Set(documentIds.map((id) => id.toLowerCase()))).sort();
+  const normalizedFocus = (focus ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return crypto.createHash('sha256').update(`${sortedIds.join(',')}|${normalizedFocus}`, 'utf8').digest('hex');
+}
+
+function buildComparisonSourceSignature(docs: Array<{ id: string; processedAt: Date | null }>): string {
+  const parts = [...docs]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((doc) => `${doc.id.toLowerCase()}:${doc.processedAt ? doc.processedAt.toISOString() : 'none'}`);
+  return crypto.createHash('sha256').update(parts.join('|'), 'utf8').digest('hex');
+}
+
+function alignComparisonCasesOrder(
+  rawComparison: ComparisonResult['comparison'],
+  requestedIds: string[],
+): ComparisonResult['comparison'] {
+  if (!Array.isArray(rawComparison.cases) || rawComparison.cases.length === 0) {
+    return rawComparison;
+  }
+  const byId = new Map(rawComparison.cases.map((entry) => [entry.documentId.toLowerCase(), entry]));
+  const ordered = requestedIds
+    .map((id) => byId.get(id.toLowerCase()))
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+  if (ordered.length !== rawComparison.cases.length) {
+    return rawComparison;
+  }
+  return {
+    ...rawComparison,
+    cases: ordered,
+  };
+}
+
+async function validateComparisonSelection(userId: string, documentIds: string[]) {
   const uniqueIds = Array.from(new Set(documentIds));
   if (uniqueIds.length < 2) throw new ValidationError('Select at least two judgments to compare');
   if (uniqueIds.length > 4) throw new ValidationError('You can compare at most four judgments at once');
@@ -263,7 +684,59 @@ async function prepareComparisonInputs(userId: string, documentIds: string[]) {
   if (notReady.length > 0) {
     throw new ValidationError(`These judgments are not processed yet: ${notReady.map((d) => d.title).join(', ')}`);
   }
+  return { uniqueIds, owned };
+}
 
+async function findCachedComparison(
+  userId: string,
+  uniqueIds: string[],
+  owned: Array<{ id: string; title: string; status: string; processedAt: Date | null }>,
+  cacheKey: string,
+  sourceSignature: string,
+) {
+  const existing = await prisma.judgmentComparison.findFirst({
+    where: { ownerId: userId, cacheKey },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!existing) return null;
+  if (existing.sourceSignature && existing.sourceSignature !== sourceSignature) {
+    return null;
+  }
+
+  const rawComparison = existing.comparison as unknown as ComparisonResult['comparison'] | null;
+  if (!rawComparison || !Array.isArray(rawComparison.cases) || rawComparison.cases.length < uniqueIds.length) {
+    return null;
+  }
+
+  const alignedComparison = alignComparisonCasesOrder(rawComparison, uniqueIds);
+  const titleById = new Map(owned.map((doc) => [doc.id.toLowerCase(), doc.title]));
+  const alignedTitles = uniqueIds.map((id) => titleById.get(id.toLowerCase()) ?? 'Untitled judgment');
+
+  return {
+    id: existing.id,
+    title: existing.title,
+    focus: existing.focus,
+    documentIds: uniqueIds,
+    documentTitles: alignedTitles,
+    availableDocumentIds: uniqueIds,
+    comparison: alignedComparison,
+    citations: Array.isArray(existing.citations) ? (existing.citations as unknown as VerifiedCitation[]) : [],
+    insufficientEvidence: existing.insufficientEvidence,
+    cached: true,
+    version: existing.version ?? 1,
+    provider: existing.provider ?? null,
+    model: existing.model ?? null,
+    generatedAt: existing.createdAt.toISOString(),
+    createdAt: existing.createdAt.toISOString(),
+    updatedAt: existing.updatedAt.toISOString(),
+  };
+}
+
+async function loadComparisonEvidence(
+  userId: string,
+  uniqueIds: string[],
+  owned: Array<{ id: string; title: string; status: string; processedAt: Date | null }>,
+) {
   const documents = [];
   const candidates = [];
   const documentTitles: string[] = [];
@@ -284,7 +757,13 @@ async function finalizeComparison(
   result: ComparisonResult,
   candidates: Awaited<ReturnType<typeof sampleDocumentEvidence>>,
   startedAt: number,
-  meta: { documentIds: string[]; documentTitles: string[]; focus?: string },
+  meta: {
+    documentIds: string[];
+    documentTitles: string[];
+    focus?: string;
+    cacheKey: string;
+    sourceSignature: string;
+  },
 ) {
   const citedIds =
     result.citedChunkIds.length > 0
@@ -294,15 +773,28 @@ async function finalizeComparison(
   const formatted = applyComparisonCitations(result.comparison, verification.citations);
   const normalizedFocus = meta.focus?.trim() ? meta.focus.trim() : null;
 
+  const existingVersions = await prisma.judgmentComparison.count({
+    where: { ownerId: userId, cacheKey: meta.cacheKey },
+  });
+  const version = Number(existingVersions ?? 0) + 1;
+
   const saved = await prisma.judgmentComparison.create({
     data: {
       ownerId: userId,
       title: buildComparisonTitle(meta.documentTitles),
       focus: normalizedFocus,
+      cacheKey: meta.cacheKey,
+      sourceSignature: meta.sourceSignature,
+      provider: result.provider,
+      model: result.model,
+      promptTokens: result.usage?.promptTokens ?? 0,
+      completionTokens: result.usage?.completionTokens ?? 0,
+      totalTokens: result.usage?.totalTokens ?? 0,
+      version,
       documentIds: meta.documentIds,
       documentTitles: meta.documentTitles,
-      comparison: formatted.comparison as never,
-      citations: formatted.citations as never,
+      comparison: asJsonValue(formatted.comparison),
+      citations: asJsonValue(formatted.citations),
       insufficientEvidence: false,
     },
   });
@@ -327,16 +819,30 @@ async function finalizeComparison(
     comparison: formatted.comparison,
     citations: formatted.citations,
     insufficientEvidence: saved.insufficientEvidence,
+    cached: false,
+    version: saved.version ?? version,
+    provider: saved.provider ?? result.provider,
+    model: saved.model ?? result.model,
     generatedAt: saved.createdAt.toISOString(),
     createdAt: saved.createdAt.toISOString(),
     updatedAt: saved.updatedAt.toISOString(),
   };
 }
 
-export async function compareDocuments(userId: string, documentIds: string[], focus?: string) {
-  const { documentIds: resolvedIds, documentTitles, documents, candidates } = await prepareComparisonInputs(
+export async function compareDocuments(userId: string, documentIds: string[], focus?: string, refresh = false) {
+  const { uniqueIds, owned } = await validateComparisonSelection(userId, documentIds);
+  const cacheKey = buildComparisonCacheKey(uniqueIds, focus);
+  const sourceSignature = buildComparisonSourceSignature(owned);
+
+  if (!refresh) {
+    const cached = await findCachedComparison(userId, uniqueIds, owned, cacheKey, sourceSignature);
+    if (cached) return cached;
+  }
+
+  const { documentIds: resolvedIds, documentTitles, documents, candidates } = await loadComparisonEvidence(
     userId,
-    documentIds,
+    uniqueIds,
+    owned,
   );
   const startedAt = Date.now();
   const result = await aiClient.compare(documents, focus);
@@ -344,6 +850,8 @@ export async function compareDocuments(userId: string, documentIds: string[], fo
     documentIds: resolvedIds,
     documentTitles,
     focus,
+    cacheKey,
+    sourceSignature,
   });
 }
 
@@ -353,11 +861,27 @@ export async function streamComparison(
   focus: string | undefined,
   onEvent: (event: string, data: Record<string, unknown>) => void,
   signal?: AbortSignal,
+  refresh = false,
 ) {
-  onEvent('stage', { stage: 'sampling', message: `Loading passages from ${documentIds.length} judgments...` });
-  const { documentIds: resolvedIds, documentTitles, documents, candidates } = await prepareComparisonInputs(
+  onEvent('stage', { stage: 'sampling', message: `Checking saved comparisons for ${documentIds.length} judgments...` });
+  const { uniqueIds, owned } = await validateComparisonSelection(userId, documentIds);
+  const cacheKey = buildComparisonCacheKey(uniqueIds, focus);
+  const sourceSignature = buildComparisonSourceSignature(owned);
+
+  if (!refresh) {
+    const cached = await findCachedComparison(userId, uniqueIds, owned, cacheKey, sourceSignature);
+    if (cached) {
+      onEvent('stage', { stage: 'cached', message: 'Loaded saved comparison from database.' });
+      onEvent('done', cached as unknown as Record<string, unknown>);
+      return cached;
+    }
+  }
+
+  onEvent('stage', { stage: 'sampling', message: `Loading passages from ${uniqueIds.length} judgments...` });
+  const { documentIds: resolvedIds, documentTitles, documents, candidates } = await loadComparisonEvidence(
     userId,
-    documentIds,
+    uniqueIds,
+    owned,
   );
 
   const startedAt = Date.now();
@@ -393,6 +917,8 @@ export async function streamComparison(
     documentIds: resolvedIds,
     documentTitles,
     focus,
+    cacheKey,
+    sourceSignature,
   });
   onEvent('done', comparison as unknown as Record<string, unknown>);
   return comparison;
@@ -429,6 +955,10 @@ export async function listComparisons(
         documentTitles: true,
         comparison: true,
         citations: true,
+        provider: true,
+        model: true,
+        version: true,
+        totalTokens: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -455,6 +985,10 @@ export async function listComparisons(
       differenceCount: Array.isArray(rawComparison?.differences) ? rawComparison.differences.length : 0,
       conflictCount: Array.isArray(rawComparison?.conflicts) ? rawComparison.conflicts.length : 0,
       citationCount: rawCitations.length,
+      version: row.version ?? 1,
+      provider: row.provider ?? null,
+      model: row.model ?? null,
+      totalTokens: row.totalTokens ?? 0,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -492,6 +1026,10 @@ export async function getComparison(userId: string, comparisonId: string) {
     comparison: row.comparison as unknown as ComparisonResult['comparison'],
     citations: Array.isArray(row.citations) ? (row.citations as unknown as VerifiedCitation[]) : [],
     insufficientEvidence: row.insufficientEvidence,
+    cached: true,
+    version: row.version ?? 1,
+    provider: row.provider ?? null,
+    model: row.model ?? null,
     generatedAt: row.createdAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

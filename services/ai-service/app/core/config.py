@@ -1,6 +1,8 @@
 from functools import lru_cache
+import os
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _RESOLVED_PARENTS = Path(__file__).resolve().parents
@@ -60,6 +62,14 @@ class Settings(BaseSettings):
 
     allow_dev_providers: bool = True
 
+    @model_validator(mode="after")
+    def _apply_production_defaults(self) -> "Settings":
+        if "AI_SERVICE_PORT" not in os.environ and os.environ.get("PORT", "").isdigit():
+            self.ai_service_port = int(os.environ["PORT"])
+        if self.is_production and "AI_SERVICE_HOST" not in os.environ:
+            self.ai_service_host = "0.0.0.0"
+        return self
+
     @property
     def is_production(self) -> bool:
         return self.node_env.lower() == "production"
@@ -67,6 +77,10 @@ class Settings(BaseSettings):
     def validate_providers(self) -> list[str]:
         """Return human-readable configuration problems (used by /health)."""
         problems: list[str] = []
+        if self.is_production and not self.allow_dev_providers and (
+            not self.internal_api_key or self.internal_api_key == "dev-internal-service-key-change-me"
+        ):
+            problems.append("INTERNAL_API_KEY must be replaced with a unique secret in production")
         if self.llm_provider == "mock" and self.is_production and not self.allow_dev_providers:
             problems.append("Mock LLM provider is disabled in production")
         if self.embedding_provider == "mock" and self.is_production and not self.allow_dev_providers:

@@ -16,6 +16,7 @@ from app.core.errors import (
     ProviderQuotaExhausted,
     ProviderRateLimited,
     ProviderRequestFailed,
+    UnsupportedResponseFormat,
 )
 from app.providers.base import EmbeddingBatch, LLMResponse, Usage
 
@@ -34,6 +35,84 @@ def _extract_error_message(body: Any, status_code: int) -> str:
         if isinstance(error, str):
             return error
     return f"Provider returned HTTP {status_code}"
+
+
+def _extract_message_text(message: dict[str, Any]) -> str:
+    """Normalize text across string content, content-part lists, and tool_calls."""
+    tool_calls = message.get("tool_calls")
+    if isinstance(tool_calls, list):
+        for call in tool_calls:
+            if not isinstance(call, dict):
+                continue
+            fn = call.get("function")
+            if isinstance(fn, dict):
+                args = fn.get("arguments")
+                if isinstance(args, str) and args.strip():
+                    return args
+                if isinstance(args, dict):
+                    return json.dumps(args)
+
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict):
+                text_val = part.get("text")
+                if isinstance(text_val, str):
+                    parts.append(text_val)
+                elif isinstance(part.get("content"), str):
+                    parts.append(str(part["content"]))
+        return "".join(parts)
+    if isinstance(content, dict):
+        return json.dumps(content)
+    return ""
+
+
+def _extract_delta_text(delta: dict[str, Any]) -> str:
+    """Extract text or streamed tool-call arguments from an SSE delta object."""
+    tool_calls = delta.get("tool_calls")
+    if isinstance(tool_calls, list):
+        for call in tool_calls:
+            if not isinstance(call, dict):
+                continue
+            fn = call.get("function")
+            if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
+                return str(fn["arguments"])
+
+    content = delta.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            str(part.get("text") or "")
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    return ""
+
+
+def _is_format_unsupported_error(status_code: int, message: str, had_constraints: bool) -> bool:
+    if not had_constraints or status_code not in (400, 404, 422):
+        return False
+    lowered = message.lower()
+    markers = (
+        "response_format",
+        "json_schema",
+        "json_object",
+        "structured",
+        "tool_choice",
+        "function call",
+        "tools is not supported",
+        "tool use",
+        "unsupported",
+        "invalid parameter",
+        "provider returned error",
+    )
+    return any(marker in lowered for marker in markers)
 
 
 class OpenAICompatibleClient:
@@ -61,7 +140,14 @@ class OpenAICompatibleClient:
             **self.extra_headers,
         }
 
-    def _raise_http_error(self, response: httpx.Response, body: Any, attempt: int) -> bool:
+    def _raise_http_error(
+        self,
+        response: httpx.Response,
+        body: Any,
+        attempt: int,
+        *,
+        had_constraints: bool = False,
+    ) -> bool:
         """Raise mapped provider errors, or return True when the caller should retry."""
         message = _extract_error_message(body, response.status_code)
         lowered = message.lower()
@@ -77,12 +163,15 @@ class OpenAICompatibleClient:
             raise ProviderRateLimited(message)
         if response.status_code in (401, 403):
             raise ProviderNotConfigured(f"{self.provider_label} rejected the API key: {message}")
+        if _is_format_unsupported_error(response.status_code, message, had_constraints):
+            raise UnsupportedResponseFormat(f"{self.provider_label} rejected structured format: {message}")
         if response.status_code in (500, 502, 503, 504) and attempt < self.max_retries:
             return True
         raise ProviderRequestFailed(f"{self.provider_label} request failed: {message}")
 
     async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
+        had_constraints = bool(payload.get("response_format") or payload.get("tools"))
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
@@ -95,7 +184,9 @@ class OpenAICompatibleClient:
                     body = response.json()
                 except Exception:  # noqa: BLE001 - provider may return plain text
                     body = {}
-                should_retry = self._raise_http_error(response, body, attempt)
+                should_retry = self._raise_http_error(
+                    response, body, attempt, had_constraints=had_constraints
+                )
                 if should_retry:
                     if response.status_code == 429:
                         retry_after = response.headers.get("retry-after")
@@ -116,6 +207,7 @@ class OpenAICompatibleClient:
 
     async def _stream_post(self, path: str, payload: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
         url = f"{self.base_url}{path}"
+        had_constraints = bool(payload.get("response_format") or payload.get("tools"))
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             emitted_any = False
@@ -128,7 +220,9 @@ class OpenAICompatibleClient:
                                 body = json.loads(raw.decode("utf-8", errors="ignore"))
                             except Exception:  # noqa: BLE001 - provider may return plain text
                                 body = {}
-                            should_retry = self._raise_http_error(response, body, attempt)
+                            should_retry = self._raise_http_error(
+                                response, body, attempt, had_constraints=had_constraints
+                            )
                             if should_retry:
                                 if response.status_code == 429:
                                     retry_after = response.headers.get("retry-after")
@@ -224,9 +318,13 @@ class HostedLLM:
         max_tokens: int = 1600,
         temperature: float = 0.1,
         json_mode: bool = False,
+        response_format: dict[str, Any] | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: Any | None = None,
     ) -> LLMResponse:
         models = [self.model] + ([self.fallback_model] if self.fallback_model else [])
         last_error: Exception | None = None
+        effective_format = response_format or ({"type": "json_object"} if json_mode else None)
 
         for model in models:
             payload: dict[str, Any] = {
@@ -238,13 +336,27 @@ class HostedLLM:
                 "temperature": temperature,
                 "max_tokens": max_tokens,
             }
-            if json_mode:
-                payload["response_format"] = {"type": "json_object"}
+            if effective_format is not None:
+                payload["response_format"] = effective_format
+            if tools is not None:
+                payload["tools"] = tools
+            if tool_choice is not None:
+                payload["tool_choice"] = tool_choice
             try:
-                data = await self._client._post("/chat/completions", payload)
+                try:
+                    data = await self._client._post("/chat/completions", payload)
+                except UnsupportedResponseFormat:
+                    # Legacy json_mode=True callers downgrade cleanly; explicit schemas bubble up to caller cascade.
+                    if response_format is None and tools is None and json_mode:
+                        plain_payload = {k: v for k, v in payload.items() if k != "response_format"}
+                        data = await self._client._post("/chat/completions", plain_payload)
+                    else:
+                        raise
+
                 choice = (data.get("choices") or [{}])[0]
                 message = choice.get("message") or {}
-                text = message.get("content") or ""
+                finish_reason = choice.get("finish_reason")
+                text = _extract_message_text(message)
                 if not text.strip():
                     raise ProviderRequestFailed("The language model returned an empty response")
                 raw_usage = data.get("usage") or {}
@@ -261,8 +373,11 @@ class HostedLLM:
                     model=str(data.get("model") or model),
                     usage=usage,
                     raw=data,
+                    finish_reason=str(finish_reason) if finish_reason is not None else None,
                 )
-            except (ProviderQuotaExhausted,) as exc:
+            except (ProviderQuotaExhausted, UnsupportedResponseFormat) as exc:
+                if isinstance(exc, UnsupportedResponseFormat):
+                    raise
                 last_error = exc
                 break
             except (ProviderRateLimited, ProviderRequestFailed, ProviderNotConfigured) as exc:
@@ -282,71 +397,92 @@ class HostedLLM:
         max_tokens: int = 1600,
         temperature: float = 0.1,
         json_mode: bool = False,
+        response_format: dict[str, Any] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         models = [self.model] + ([self.fallback_model] if self.fallback_model else [])
         last_error: Exception | None = None
+        initial_format = response_format or ({"type": "json_object"} if json_mode else None)
+
+        format_candidates: list[dict[str, Any] | None] = [initial_format]
+        if initial_format is not None:
+            if initial_format.get("type") != "json_object":
+                format_candidates.append({"type": "json_object"})
+            format_candidates.append(None)
 
         for model in models:
-            payload: dict[str, Any] = {
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-                "stream": True,
-            }
-            if json_mode:
-                payload["response_format"] = {"type": "json_object"}
-            chunks: list[str] = []
-            resolved_model = model
-            raw_usage: dict[str, Any] = {}
-            emitted_text = False
-            try:
-                async for event_obj in self._client._stream_post("/chat/completions", payload):
-                    if event_obj.get("model"):
-                        resolved_model = str(event_obj["model"])
-                    if isinstance(event_obj.get("usage"), dict):
-                        raw_usage = event_obj["usage"]
-                    choice = (event_obj.get("choices") or [{}])[0]
-                    delta = choice.get("delta") or {}
-                    piece = delta.get("content") or ""
-                    if piece:
-                        emitted_text = True
-                        chunks.append(piece)
-                        yield {"type": "token", "text": piece}
-
-                full_text = "".join(chunks)
-                if not full_text.strip():
-                    raise ProviderRequestFailed("The language model returned an empty response")
-                usage = Usage(
-                    prompt_tokens=int(raw_usage.get("prompt_tokens") or _estimate_tokens(system + user)),
-                    completion_tokens=int(raw_usage.get("completion_tokens") or _estimate_tokens(full_text)),
-                    total_tokens=int(raw_usage.get("total_tokens") or 0),
-                )
-                if usage.total_tokens == 0:
-                    usage.total_tokens = usage.prompt_tokens + usage.completion_tokens
-                yield {
-                    "type": "done",
-                    "response": LLMResponse(
-                        text=full_text,
-                        provider=self.name,
-                        model=resolved_model,
-                        usage=usage,
-                        raw=None,
-                    ),
+            for candidate_format in format_candidates:
+                payload: dict[str, Any] = {
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user},
+                    ],
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                    "stream": True,
                 }
-                return
-            except ProviderQuotaExhausted as exc:
-                last_error = exc
+                if candidate_format is not None:
+                    payload["response_format"] = candidate_format
+                chunks: list[str] = []
+                resolved_model = model
+                raw_usage: dict[str, Any] = {}
+                finish_reason: str | None = None
+                emitted_text = False
+                try:
+                    async for event_obj in self._client._stream_post("/chat/completions", payload):
+                        if event_obj.get("model"):
+                            resolved_model = str(event_obj["model"])
+                        if isinstance(event_obj.get("usage"), dict):
+                            raw_usage = event_obj["usage"]
+                        choice = (event_obj.get("choices") or [{}])[0]
+                        if choice.get("finish_reason") is not None:
+                            finish_reason = str(choice.get("finish_reason"))
+                        delta = choice.get("delta") or {}
+                        piece = _extract_delta_text(delta)
+                        if piece:
+                            emitted_text = True
+                            chunks.append(piece)
+                            yield {"type": "token", "text": piece}
+
+                    full_text = "".join(chunks)
+                    if not full_text.strip():
+                        raise ProviderRequestFailed("The language model returned an empty response")
+                    usage = Usage(
+                        prompt_tokens=int(raw_usage.get("prompt_tokens") or _estimate_tokens(system + user)),
+                        completion_tokens=int(raw_usage.get("completion_tokens") or _estimate_tokens(full_text)),
+                        total_tokens=int(raw_usage.get("total_tokens") or 0),
+                    )
+                    if usage.total_tokens == 0:
+                        usage.total_tokens = usage.prompt_tokens + usage.completion_tokens
+                    yield {
+                        "type": "done",
+                        "response": LLMResponse(
+                            text=full_text,
+                            provider=self.name,
+                            model=resolved_model,
+                            usage=usage,
+                            raw=None,
+                            finish_reason=finish_reason,
+                        ),
+                    }
+                    return
+                except UnsupportedResponseFormat as exc:
+                    last_error = exc
+                    logger.info("Stream format %s unsupported on model=%s, downgrading", candidate_format, model)
+                    if emitted_text:
+                        raise exc
+                    continue
+                except ProviderQuotaExhausted as exc:
+                    last_error = exc
+                    break
+                except (ProviderRateLimited, ProviderRequestFailed, ProviderNotConfigured) as exc:
+                    last_error = exc
+                    logger.warning("LLM stream attempt failed model=%s: %s", model, exc)
+                    if emitted_text:
+                        raise exc
+                    break
+            if isinstance(last_error, ProviderQuotaExhausted):
                 break
-            except (ProviderRateLimited, ProviderRequestFailed, ProviderNotConfigured) as exc:
-                last_error = exc
-                logger.warning("LLM stream attempt failed model=%s: %s", model, exc)
-                if emitted_text:
-                    raise exc
-                continue
 
         if last_error:
             raise last_error

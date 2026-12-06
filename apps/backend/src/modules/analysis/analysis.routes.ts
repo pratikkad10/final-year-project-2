@@ -6,19 +6,24 @@ import { authenticate, currentUser, requireVerified } from '../../middleware/aut
 import { aiLimiter } from '../../middleware/rateLimit';
 import { auditFromRequest } from '../../services/audit.service';
 import {
+  activateSummaryVersion,
   analysePrecedents,
   analysisOverview,
   clearComparisons,
   compareDocuments,
   deleteComparison,
+  deleteSummaryVersion,
   extractEntities,
   extractTimeline,
   generateSummary,
+  getCachedSummary,
   getComparison,
   getEntities,
   getPrecedents,
+  getSummaryVersions,
   getTimeline,
   listComparisons,
+  listSummaries,
   streamComparison,
   streamSummary,
 } from './analysis.service';
@@ -34,10 +39,16 @@ const summarySchema = z.object({
 const compareSchema = z.object({
   documentIds: z.array(z.string().uuid()).min(2).max(4),
   focus: z.string().trim().max(500).optional(),
+  refresh: z.boolean().optional().default(false),
 });
 
 const documentSchema = z.object({ documentId: z.string().uuid() });
+const documentIdParamSchema = z.object({ documentId: z.string().uuid() });
 const comparisonIdSchema = z.object({ id: z.string().uuid() });
+const summaryVersionParamSchema = z.object({
+  documentId: z.string().uuid(),
+  versionId: z.string().uuid(),
+});
 
 async function pipeAnalysisSse(
   req: Request,
@@ -103,9 +114,55 @@ analysisRouter.post(
 
 analysisRouter.get(
   '/summary/:documentId',
+  validate(documentIdParamSchema, 'params'),
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
+    if (req.query.cacheOnly === 'true') {
+      res.json(await getCachedSummary(user.id, req.params.documentId));
+      return;
+    }
     res.json(await generateSummary(user.id, req.params.documentId, false));
+  }),
+);
+
+analysisRouter.get(
+  '/summaries',
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const pagination = getPagination(req.query as Record<string, unknown>);
+    const query = typeof req.query.query === 'string' ? req.query.query : undefined;
+    res.json(await listSummaries(user.id, { ...pagination, query }));
+  }),
+);
+
+analysisRouter.get(
+  '/summaries/:documentId',
+  validate(documentIdParamSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    res.json(await getSummaryVersions(user.id, req.params.documentId));
+  }),
+);
+
+analysisRouter.post(
+  '/summaries/:documentId/versions/:versionId/activate',
+  validate(summaryVersionParamSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const result = await activateSummaryVersion(user.id, req.params.documentId, req.params.versionId);
+    await auditFromRequest(req, 'analysis.summary_version_activated', 'Document', req.params.documentId);
+    res.json(result);
+  }),
+);
+
+analysisRouter.delete(
+  '/summaries/:documentId/versions/:versionId',
+  validate(summaryVersionParamSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const result = await deleteSummaryVersion(user.id, req.params.documentId, req.params.versionId);
+    await auditFromRequest(req, 'analysis.summary_version_deleted', 'Document', req.params.documentId);
+    res.json(result);
   }),
 );
 
@@ -116,8 +173,17 @@ analysisRouter.post(
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
     await pipeAnalysisSse(req, res, async (emit, signal) => {
-      const result = await streamComparison(user.id, req.body.documentIds, req.body.focus, emit, signal);
-      await auditFromRequest(req, 'analysis.comparison_generated', 'JudgmentComparison', result.id);
+      const result = await streamComparison(
+        user.id,
+        req.body.documentIds,
+        req.body.focus,
+        emit,
+        signal,
+        req.body.refresh,
+      );
+      if (!result.cached) {
+        await auditFromRequest(req, 'analysis.comparison_generated', 'JudgmentComparison', result.id);
+      }
     });
   }),
 );
@@ -128,8 +194,10 @@ analysisRouter.post(
   validate(compareSchema),
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
-    const result = await compareDocuments(user.id, req.body.documentIds, req.body.focus);
-    await auditFromRequest(req, 'analysis.comparison_generated', 'JudgmentComparison', result.id);
+    const result = await compareDocuments(user.id, req.body.documentIds, req.body.focus, req.body.refresh);
+    if (!result.cached) {
+      await auditFromRequest(req, 'analysis.comparison_generated', 'JudgmentComparison', result.id);
+    }
     res.json(result);
   }),
 );

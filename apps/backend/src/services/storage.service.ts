@@ -9,19 +9,49 @@ export const s3 = new Client({
   accessKey: env.S3_ACCESS_KEY,
   secretKey: env.S3_SECRET_KEY,
   region: env.S3_REGION,
+  pathStyle: env.s3ForcePathStyle,
 });
 
 let bucketReady = false;
 
+async function verifyBucketAccess(): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const stream = s3.listObjectsV2(env.S3_BUCKET, '', false);
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      stream.destroy();
+      if (err) reject(err);
+      else resolve();
+    };
+    stream.once('data', () => finish());
+    stream.once('end', () => finish());
+    stream.once('error', (err) => finish(err instanceof Error ? err : new Error(String(err))));
+  });
+}
+
 export async function ensureBucket(): Promise<void> {
   if (bucketReady) return;
-  const exists = await s3.bucketExists(env.S3_BUCKET).catch((err) => {
-    logger.error({ err }, 'Object storage unreachable');
-    throw err;
-  });
-  if (!exists) {
-    await s3.makeBucket(env.S3_BUCKET, env.S3_REGION);
-    logger.info({ bucket: env.S3_BUCKET }, 'Created private storage bucket');
+  try {
+    const exists = await s3.bucketExists(env.S3_BUCKET);
+    if (!exists) {
+      try {
+        await s3.makeBucket(env.S3_BUCKET, env.S3_REGION);
+        logger.info({ bucket: env.S3_BUCKET }, 'Created private storage bucket');
+      } catch (makeErr) {
+        // Pre-provisioned scoped buckets (e.g., managed S3) may reject CreateBucket if already owned.
+        await verifyBucketAccess().catch(() => {
+          throw makeErr;
+        });
+      }
+    }
+  } catch (err) {
+    // Some S3 providers restrict HeadBucket for bucket-scoped credentials while allowing object operations.
+    await verifyBucketAccess().catch(() => {
+      logger.error({ err }, 'Object storage unreachable');
+      throw err;
+    });
   }
   bucketReady = true;
 }

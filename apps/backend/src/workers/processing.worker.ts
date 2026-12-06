@@ -420,3 +420,46 @@ export async function recoverStaleJobs(): Promise<number> {
   }
   return stale.length;
 }
+
+export interface BackgroundWorkerHandle {
+  worker: Worker<JobData>;
+  stop: () => Promise<void>;
+}
+
+/** Starts the BullMQ processing worker and periodic token/search cleanup loop. */
+export async function startBackgroundWorker(): Promise<BackgroundWorkerHandle> {
+  logger.info({ concurrency: env.PROCESSING_CONCURRENCY }, 'Starting document processing worker');
+
+  const recovered = await recoverStaleJobs().catch((err) => {
+    logger.warn({ err }, 'Stale job recovery check failed');
+    return 0;
+  });
+  if (recovered > 0) logger.warn({ recovered }, 'Marked interrupted documents as failed');
+
+  const worker = createProcessingWorker();
+
+  const cleanup = async () => {
+    const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [tokens, searches] = await Promise.all([
+      prisma.refreshToken.deleteMany({
+        where: { OR: [{ expiresAt: { lt: new Date() } }, { revokedAt: { lt: cutoff } }] },
+      }),
+      prisma.searchQuery.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 365 * 24 * 60 * 60 * 1000) } } }),
+    ]);
+    logger.info({ tokens: tokens.count, searches: searches.count }, 'Scheduled cleanup complete');
+  };
+
+  await cleanup().catch((err) => logger.warn({ err }, 'Cleanup failed'));
+  const interval = setInterval(() => {
+    void cleanup().catch((err) => logger.warn({ err }, 'Cleanup failed'));
+  }, 6 * 60 * 60 * 1000);
+  interval.unref();
+
+  return {
+    worker,
+    stop: async () => {
+      clearInterval(interval);
+      await worker.close();
+    },
+  };
+}

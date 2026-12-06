@@ -22,3 +22,7 @@ services/ai-service/.venv
 *.tsbuildinfo
 README.md
 docs
+.cloud-attachments
+.freebuff
+.pytest_cache
+**/.pytest_cache

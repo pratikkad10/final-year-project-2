@@ -17,6 +17,7 @@ from app.providers import build_embeddings, provider_status
 from app.providers import build_llm
 from app.rag.answer import generate_answer, rewrite_query, stream_answer_events
 from app.rag.compare import generate_comparison, stream_comparison_events
+from app.rag.structured_output import strip_reasoning_tags
 from app.rag.summary import generate_summary, stream_summary_events
 from app.schemas.requests import (
     AnswerRequest,
@@ -56,9 +57,10 @@ async def test_provider(payload: ProviderTestRequest) -> dict:
                 "message": "Development provider is active. No generative model is configured.",
                 "latencyMs": int((time.perf_counter() - started) * 1000),
             }
-        response = await llm.complete("Reply with the single word OK.", "Connectivity test.", max_tokens=5)
+        response = await llm.complete("Reply with the single word OK.", "Connectivity test.", max_tokens=20)
+        cleaned_reply = strip_reasoning_tags(response.text, strip_unclosed=True)
         return {
-            "ok": bool(response.text.strip()),
+            "ok": bool(cleaned_reply.strip()),
             "message": f"{response.provider} responded using {response.model}",
             "latencyMs": int((time.perf_counter() - started) * 1000),
         }

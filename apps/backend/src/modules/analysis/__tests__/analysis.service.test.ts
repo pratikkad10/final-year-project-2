@@ -11,6 +11,14 @@ const legalTimelineFindMany = vi.fn();
 const legalTimelineDeleteMany = vi.fn();
 const legalTimelineCreateMany = vi.fn();
 const aiUsageFindFirst = vi.fn();
+const judgmentSummaryFindFirst = vi.fn();
+const judgmentSummaryFindMany = vi.fn();
+const judgmentSummaryCount = vi.fn();
+const judgmentSummaryCreate = vi.fn();
+const judgmentSummaryUpdateMany = vi.fn();
+const judgmentSummaryUpdate = vi.fn();
+const judgmentSummaryDelete = vi.fn();
+const documentUpdate = vi.fn();
 const prismaTransaction = vi.fn();
 
 const assertOwnedDocuments = vi.fn();
@@ -20,6 +28,7 @@ const verifyCitations = vi.fn();
 const logAIUsage = vi.fn();
 const aiCompare = vi.fn();
 const aiStreamCompare = vi.fn();
+const aiSummarize = vi.fn();
 const aiTimeline = vi.fn();
 
 vi.mock('../../../config/prisma', () => ({
@@ -31,9 +40,19 @@ vi.mock('../../../config/prisma', () => ({
       findFirst: (...args: unknown[]) => judgmentComparisonFindFirst(...args),
       deleteMany: (...args: unknown[]) => judgmentComparisonDeleteMany(...args),
     },
+    judgmentSummary: {
+      findFirst: (...args: unknown[]) => judgmentSummaryFindFirst(...args),
+      findMany: (...args: unknown[]) => judgmentSummaryFindMany(...args),
+      count: (...args: unknown[]) => judgmentSummaryCount(...args),
+      create: (...args: unknown[]) => judgmentSummaryCreate(...args),
+      updateMany: (...args: unknown[]) => judgmentSummaryUpdateMany(...args),
+      update: (...args: unknown[]) => judgmentSummaryUpdate(...args),
+      delete: (...args: unknown[]) => judgmentSummaryDelete(...args),
+    },
     document: {
       findMany: (...args: unknown[]) => documentFindMany(...args),
       findFirst: (...args: unknown[]) => documentFindFirst(...args),
+      update: (...args: unknown[]) => documentUpdate(...args),
     },
     legalTimelineEvent: {
       findMany: (...args: unknown[]) => legalTimelineFindMany(...args),
@@ -71,18 +90,23 @@ vi.mock('../../../services/aiClient.service', () => ({
   aiClient: {
     compare: (...args: unknown[]) => aiCompare(...args),
     streamCompare: (...args: unknown[]) => aiStreamCompare(...args),
+    summarize: (...args: unknown[]) => aiSummarize(...args),
     timeline: (...args: unknown[]) => aiTimeline(...args),
   },
 }));
 
 import {
+  activateSummaryVersion,
   clearComparisons,
   compareDocuments,
   deleteComparison,
   extractTimeline,
+  generateSummary,
+  getCachedSummary,
   getComparison,
   getTimeline,
   listComparisons,
+  listSummaries,
   streamComparison,
 } from '../analysis.service';
 
@@ -431,5 +455,209 @@ describe('legal timeline auto-extraction and persistence', () => {
         }),
       ],
     });
+  });
+});
+
+describe('comparison DB cache & summary version history', () => {
+  it('returns cached comparison regardless of document selection order when refresh is false', async () => {
+    const createdAt = new Date('2026-12-05T10:00:00.000Z');
+    assertOwnedDocuments.mockResolvedValue([
+      { id: DOC_A, title: 'Case A', status: 'PROCESSED', processedAt: createdAt },
+      { id: DOC_B, title: 'Case B', status: 'PROCESSED', processedAt: createdAt },
+    ]);
+    judgmentComparisonFindFirst.mockImplementation(async (args: { where: { cacheKey: string } }) => ({
+      id: COMP_ID,
+      ownerId: USER_ID,
+      title: 'Case A vs Case B',
+      focus: 'bail',
+      cacheKey: args.where.cacheKey,
+      sourceSignature: null,
+      provider: 'openrouter',
+      model: 'test-model',
+      version: 1,
+      documentIds: [DOC_A, DOC_B],
+      documentTitles: ['Case A', 'Case B'],
+      comparison: SAMPLE_COMPARISON,
+      citations: [],
+      insufficientEvidence: false,
+      createdAt,
+      updatedAt: createdAt,
+    }));
+
+    // Request in reverse document order with uppercase/extra-whitespace focus
+    const res = await compareDocuments(USER_ID, [DOC_B, DOC_A], '  BAIL  ', false);
+
+    expect(aiCompare).not.toHaveBeenCalled();
+    expect(sampleDocumentEvidence).not.toHaveBeenCalled();
+    expect(res.cached).toBe(true);
+    expect(res.comparison.cases[0]?.documentId).toBe(DOC_B);
+    expect(res.comparison.cases[1]?.documentId).toBe(DOC_A);
+  });
+
+  it('bypasses comparison cache and saves a new version when refresh=true', async () => {
+    const createdAt = new Date('2026-12-05T10:00:00.000Z');
+    assertOwnedDocuments.mockResolvedValue([
+      { id: DOC_A, title: 'Case A', status: 'PROCESSED', processedAt: createdAt },
+      { id: DOC_B, title: 'Case B', status: 'PROCESSED', processedAt: createdAt },
+    ]);
+    sampleDocumentEvidence.mockImplementation(async (_u: string, docId: string) => [
+      { id: `chunk-${docId}`, documentId: docId, pageNumber: 1, paragraphNumber: 1, text: 'Passage text.' },
+    ]);
+    aiCompare.mockResolvedValue({
+      comparison: SAMPLE_COMPARISON,
+      citedChunkIds: [],
+      provider: 'openrouter',
+      model: 'test-model',
+      usage: { promptTokens: 40, completionTokens: 20, totalTokens: 60 },
+    });
+    verifyCitations.mockResolvedValue({ citations: [], rejectedIds: [], unknownIds: [] });
+    judgmentComparisonCount.mockResolvedValue(1);
+    judgmentComparisonCreate.mockResolvedValue({
+      id: 'dddd4444-4444-4444-8444-444444444444',
+      title: 'Case A vs Case B',
+      focus: 'bail',
+      documentIds: [DOC_A, DOC_B],
+      documentTitles: ['Case A', 'Case B'],
+      comparison: SAMPLE_COMPARISON,
+      citations: [],
+      insufficientEvidence: false,
+      version: 2,
+      provider: 'openrouter',
+      model: 'test-model',
+      createdAt,
+      updatedAt: createdAt,
+    });
+
+    const res = await compareDocuments(USER_ID, [DOC_A, DOC_B], 'bail', true);
+
+    expect(aiCompare).toHaveBeenCalledTimes(1);
+    expect(res.cached).toBe(false);
+    expect(res.version).toBe(2);
+  });
+
+  it('loads cached summary from DB without calling AI unless refresh=true, preserving old versions', async () => {
+    const createdAt = new Date('2026-12-05T10:00:00.000Z');
+    documentFindFirst.mockResolvedValue({
+      id: DOC_A,
+      title: 'Case A',
+      status: 'PROCESSED',
+      processedAt: createdAt,
+      summary: { caseOverview: 'Old cached overview.', decision: 'Allowed', citations: [] },
+    });
+    judgmentSummaryFindFirst.mockResolvedValue({
+      id: 'sum-v1',
+      ownerId: USER_ID,
+      documentId: DOC_A,
+      version: 1,
+      isActive: true,
+      summary: { caseOverview: 'Stored DB overview.', parties: 'A v. B', facts: 'Facts', legalIssues: ['Bail'], arguments: 'Args', provisions: [], reasoning: 'Reason', decision: 'Allowed', observations: [], citations: [] },
+      citations: [],
+      insufficientEvidence: false,
+      provider: 'openrouter',
+      model: 'test-model',
+      sourceProcessedAt: createdAt,
+      createdAt,
+    });
+    judgmentSummaryCount.mockResolvedValue(1);
+    sampleDocumentEvidence.mockResolvedValue([]);
+
+    const cachedOnly = await getCachedSummary(USER_ID, DOC_A);
+    expect(cachedOnly.exists).toBe(true);
+    expect(cachedOnly.summary?.cached).toBe(true);
+    expect(aiSummarize).not.toHaveBeenCalled();
+
+    const fetched = await generateSummary(USER_ID, DOC_A, false);
+    expect(fetched.cached).toBe(true);
+    expect(aiSummarize).not.toHaveBeenCalled();
+
+    // Regenerate -> creates version 2 while keeping v1 in JudgmentSummary
+    sampleDocumentEvidence.mockResolvedValue([
+      { id: 'chunk-1', documentId: DOC_A, pageNumber: 1, paragraphNumber: 1, text: 'Updated passage.' },
+    ]);
+    aiSummarize.mockResolvedValue({
+      summary: {
+        caseOverview: 'Refreshed overview.',
+        parties: 'A v. B',
+        facts: 'Facts.',
+        legalIssues: ['Bail'],
+        arguments: 'Args.',
+        provisions: ['Sec 438 CrPC'],
+        reasoning: 'Reasoning.',
+        decision: 'Allowed',
+        observations: [],
+      },
+      citedChunkIds: ['chunk-1'],
+      provider: 'openrouter',
+      model: 'test-model',
+      usage: { promptTokens: 50, completionTokens: 40, totalTokens: 90 },
+    });
+    verifyCitations.mockResolvedValue({ citations: [], rejectedIds: [], unknownIds: [] });
+    prismaTransaction.mockImplementation(async (ops: unknown[]) => ops);
+    judgmentSummaryCount.mockResolvedValue(2);
+
+    const regenerated = await generateSummary(USER_ID, DOC_A, true);
+    expect(aiSummarize).toHaveBeenCalledTimes(1);
+    expect(regenerated.cached).toBe(false);
+    expect(regenerated.version).toBe(2);
+    expect(judgmentSummaryUpdateMany).toHaveBeenCalledWith({
+      where: { documentId: DOC_A, ownerId: USER_ID, isActive: true },
+      data: { isActive: false },
+    });
+    expect(judgmentSummaryCreate).toHaveBeenCalled();
+  });
+
+  it('activates a prior summary version cleanly without calling AI and lists summaries', async () => {
+    const createdAt = new Date('2026-12-05T10:00:00.000Z');
+    documentFindFirst.mockResolvedValue({
+      id: DOC_A,
+      title: 'Case A',
+      status: 'PROCESSED',
+      processedAt: createdAt,
+      summary: null,
+    });
+    judgmentSummaryFindFirst.mockResolvedValue({
+      id: 'sum-v1',
+      ownerId: USER_ID,
+      documentId: DOC_A,
+      version: 1,
+      isActive: false,
+      summary: { caseOverview: 'V1 overview', legalIssues: ['Issue 1'], decision: 'Allowed' },
+      citations: [],
+      provider: 'openrouter',
+      model: 'model-v1',
+      createdAt,
+    });
+    prismaTransaction.mockImplementation(async (ops: unknown[]) => ops);
+    judgmentSummaryCount.mockResolvedValue(2);
+    sampleDocumentEvidence.mockResolvedValue([]);
+
+    const activated = await activateSummaryVersion(USER_ID, DOC_A, 'sum-v1');
+    expect(activated.version).toBe(1);
+    expect(documentUpdate).toHaveBeenCalled();
+
+    judgmentSummaryFindMany.mockResolvedValue([
+      {
+        id: 'sum-v1',
+        documentId: DOC_A,
+        version: 1,
+        summary: { caseOverview: 'V1 overview', legalIssues: ['Issue 1'], decision: 'Allowed' },
+        citations: [],
+        provider: 'openrouter',
+        model: 'model-v1',
+        totalTokens: 90,
+        createdAt,
+        document: {
+          id: DOC_A,
+          title: 'Case A',
+          status: 'PROCESSED',
+          metadata: { court: 'Supreme Court', caseNumber: '123/2024', decisionDate: createdAt },
+          _count: { summaries: 2 },
+        },
+      },
+    ]);
+    judgmentSummaryCount.mockResolvedValue(1);
+    const listed = await listSummaries(USER_ID, { page: 1, limit: 10, skip: 0, take: 10 });
+    expect(listed.items[0]?.documentTitle).toBe('Case A');
+    expect(listed.items[0]?.versionCount).toBe(2);
   });
 });

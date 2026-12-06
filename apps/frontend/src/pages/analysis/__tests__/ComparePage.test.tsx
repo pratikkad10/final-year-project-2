@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { ComparePage } from '../AnalysisPages';
+import { ComparePage, SummaryPage } from '../AnalysisPages';
 
 const apiMock = vi.fn();
 const streamApiMock = vi.fn();
@@ -112,6 +112,7 @@ function renderCompare(initialEntry = '/analysis/compare') {
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/analysis/compare" element={<ComparePage />} />
+          <Route path="/analysis/summary" element={<SummaryPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -186,6 +187,87 @@ beforeEach(() => {
     if (path === `/analysis/comparisons/${COMP_1}` && options?.method === 'DELETE') {
       return undefined;
     }
+    if (path.startsWith('/analysis/summaries?')) {
+      return {
+        items: [
+          {
+            id: 'sum-1',
+            documentId: DOC_A,
+            documentTitle: 'Aarav Mehta v. State',
+            court: 'Supreme Court of India',
+            caseNumber: 'CrlA 1/2026',
+            decisionDate: null,
+            version: 2,
+            versionCount: 2,
+            overviewPreview: 'Bail appeal overview.',
+            decisionPreview: 'Allowed.',
+            issueCount: 1,
+            citationCount: 1,
+            provider: 'openrouter',
+            model: 'test-model',
+            totalTokens: 120,
+            createdAt: '2026-12-05T10:00:00.000Z',
+          },
+        ],
+        pagination: { total: 1, page: 1, limit: 10, totalPages: 1, hasNext: false, hasPrev: false },
+      };
+    }
+    if (path === `/analysis/summary/${DOC_A}?cacheOnly=true`) {
+      return {
+        exists: true,
+        summary: {
+          caseOverview: 'Cached DB overview.',
+          parties: 'Aarav Mehta v. State',
+          facts: 'Cooperated cleanly.',
+          legalIssues: ['Anticipatory bail'],
+          arguments: 'Defense argued parity.',
+          provisions: ['Section 438 CrPC'],
+          reasoning: 'Documents seized.',
+          decision: 'Allowed',
+          observations: [],
+          citations: [],
+          insufficientEvidence: false,
+          generatedAt: '2026-12-05T10:00:00.000Z',
+          cached: true,
+          version: 2,
+          versionCount: 2,
+          provider: 'openrouter',
+          model: 'test-model',
+        },
+      };
+    }
+    if (path === `/analysis/summaries/${DOC_A}`) {
+      return {
+        documentId: DOC_A,
+        documentTitle: 'Aarav Mehta v. State',
+        versions: [
+          {
+            id: 'ver-2',
+            version: 2,
+            isActive: true,
+            summary: {
+              caseOverview: 'Cached DB overview.',
+              parties: 'Aarav Mehta v. State',
+              facts: 'Cooperated cleanly.',
+              legalIssues: ['Anticipatory bail'],
+              arguments: 'Defense argued parity.',
+              provisions: ['Section 438 CrPC'],
+              reasoning: 'Documents seized.',
+              decision: 'Allowed',
+              observations: [],
+              citations: [],
+              insufficientEvidence: false,
+              generatedAt: '2026-12-05T10:00:00.000Z',
+            },
+            citations: [],
+            provider: 'openrouter',
+            model: 'test-model',
+            totalTokens: 120,
+            createdAt: '2026-12-05T10:00:00.000Z',
+          },
+        ],
+      };
+    }
     throw new Error(`Unhandled api mock path: ${path}`);
   });
 });
@@ -232,5 +314,64 @@ describe('ComparePage comparison history', () => {
     await waitFor(() => {
       expect(apiMock).toHaveBeenCalledWith(`/analysis/comparisons/${COMP_1}`, { method: 'DELETE' });
     });
+  });
+
+  it('keeps Comparison History visible when viewing a comparison, preserves it if Re-compare fails, and sends refresh=true', async () => {
+    const user = userEvent.setup();
+    streamApiMock.mockImplementation(async (_path: string, _body: unknown, handlers: { onError?: (msg: string) => void }) => {
+      handlers.onError?.('Model error');
+    });
+
+    renderCompare(`/analysis/compare?comparisonId=${COMP_1}`);
+
+    expect(await screen.findByText('Side-by-side', undefined, { timeout: 4000 })).toBeInTheDocument();
+    // Persistent Comparison History section stays visible below active comparison
+    expect(screen.getAllByText('Comparison history').length).toBeGreaterThanOrEqual(2);
+
+    const recompareButtons = screen.getAllByRole('button', { name: /Re-compare/i });
+    await user.click(recompareButtons[0]!);
+
+    await waitFor(() => {
+      expect(streamApiMock).toHaveBeenCalledWith(
+        '/analysis/compare/stream',
+        expect.objectContaining({ documentIds: [DOC_A, DOC_B], refresh: true }),
+        expect.any(Object),
+        expect.any(AbortSignal),
+      );
+    });
+
+    // Existing saved comparison must remain displayed even when Re-compare fails
+    expect(screen.getByText('Side-by-side')).toBeInTheDocument();
+    expect(screen.getByText('Comparison failed')).toBeInTheDocument();
+  });
+});
+
+describe('SummaryPage cached DB load, history, and non-vanishing regeneration', () => {
+  it('loads cached summary from DB without streaming AI and renders Summary History section', async () => {
+    const user = userEvent.setup();
+    streamApiMock.mockImplementation(async (_path: string, _body: unknown, handlers: { onError?: (msg: string) => void }) => {
+      handlers.onError?.('Temporary AI outage');
+    });
+
+    renderCompare(`/analysis/summary?documentId=${DOC_A}`);
+
+    expect((await screen.findAllByText('Cached DB overview.', undefined, { timeout: 4000 })).length).toBeGreaterThanOrEqual(1);
+    expect(streamApiMock).not.toHaveBeenCalled();
+    expect(screen.getByText('Summary version history')).toBeInTheDocument();
+    expect(screen.getByText('Summary history')).toBeInTheDocument();
+    expect(screen.getByText('Version 2')).toBeInTheDocument();
+
+    // Regenerate calls streamApi with refresh=true, and keeps DB summary visible if it fails
+    await user.click(screen.getByRole('button', { name: /Regenerate summary/i }));
+    await waitFor(() => {
+      expect(streamApiMock).toHaveBeenCalledWith(
+        '/analysis/summary/stream',
+        { documentId: DOC_A, refresh: true },
+        expect.any(Object),
+        expect.any(AbortSignal),
+      );
+    });
+    expect(screen.getAllByText('Cached DB overview.').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Summary generation failed')).toBeInTheDocument();
   });
 });

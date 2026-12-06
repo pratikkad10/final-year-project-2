@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -40,9 +42,26 @@ export function createApp() {
     }),
   );
 
+  const apiOrigin = /^https?:\/\//i.test(env.API_BASE_URL) ? new URL(env.API_BASE_URL).origin : null;
+
   app.use(
     helmet({
-      contentSecurityPolicy: env.isProd ? undefined : false,
+      contentSecurityPolicy: env.isProd
+        ? {
+            directives: {
+              defaultSrc: ["'self'"],
+              scriptSrc: ["'self'"],
+              workerSrc: ["'self'", 'blob:'],
+              styleSrc: ["'self'", "'unsafe-inline'"],
+              imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+              fontSrc: ["'self'", 'data:'],
+              connectSrc: apiOrigin ? ["'self'", apiOrigin] : ["'self'"],
+              objectSrc: ["'none'"],
+              frameAncestors: ["'self'"],
+              upgradeInsecureRequests: env.COOKIE_SECURE ? [] : null,
+            },
+          }
+        : false,
       crossOriginResourcePolicy: { policy: 'cross-origin' },
       crossOriginEmbedderPolicy: false,
     }),
@@ -62,7 +81,6 @@ export function createApp() {
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
-  app.use(globalLimiter);
 
   app.get('/api/health', async (_req, res) => {
     const checks: Record<string, boolean> = {};
@@ -90,6 +108,8 @@ export function createApp() {
     });
   });
 
+  app.use('/api', globalLimiter);
+
   app.get('/api/openapi.json', (_req, res) => res.json(openApiDocument));
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
@@ -105,6 +125,42 @@ export function createApp() {
   app.use('/api/dashboard', dashboardRouter);
   app.use('/api/notifications', notificationsRouter);
   app.use('/api/admin', adminRouter);
+
+  if (env.SERVE_FRONTEND) {
+    const frontendDistDir = path.resolve(process.cwd(), env.FRONTEND_DIST_DIR);
+    const indexHtmlPath = path.join(frontendDistDir, 'index.html');
+    if (fs.existsSync(indexHtmlPath)) {
+      app.use(
+        express.static(frontendDistDir, {
+          index: false,
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith('.mjs')) {
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            }
+            if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            } else if (path.basename(filePath) === 'index.html') {
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            }
+          },
+        }),
+      );
+      app.get('*', (req, res, next) => {
+        if (req.path === '/api' || req.path.startsWith('/api/')) {
+          next();
+          return;
+        }
+        if (req.path.startsWith('/assets/')) {
+          res.status(404).end();
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.sendFile(indexHtmlPath);
+      });
+    } else {
+      logger.warn({ frontendDistDir }, 'SERVE_FRONTEND is enabled, but frontend index.html was not found');
+    }
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

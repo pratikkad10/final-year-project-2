@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass
@@ -25,6 +25,7 @@ class LLMResponse:
     model: str
     usage: Usage
     raw: dict = field(default_factory=dict)
+    finish_reason: str | None = None
 
 
 @dataclass
@@ -48,6 +49,9 @@ class LLMProvider(Protocol):
         max_tokens: int = 1600,
         temperature: float = 0.1,
         json_mode: bool = False,
+        response_format: dict[str, Any] | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: Any | None = None,
     ) -> LLMResponse: ...
 
 

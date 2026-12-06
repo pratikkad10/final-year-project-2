@@ -183,6 +183,7 @@ model User {
   auditLogs                AuditLog[]                @relation("AuditActor")
   searchQueries            SearchQuery[]
   judgmentComparisons      JudgmentComparison[]
+  judgmentSummaries        JudgmentSummary[]
   aiUsageLogs              AIUsageLog[]
 
   @@index([organizationId])
@@ -391,6 +392,7 @@ model Document {
   timelineEvents         LegalTimelineEvent[]
   relationshipsFrom      CaseRelationship[]        @relation("RelationshipSource")
   relationshipsTo        CaseRelationship[]        @relation("RelationshipTarget")
+  summaries              JudgmentSummary[]
   aiUsageLogs            AIUsageLog[]
 
   @@index([ownerId, status])
@@ -855,6 +857,14 @@ model JudgmentComparison {
   ownerId              String   @db.Uuid
   title                String
   focus                String?
+  cacheKey             String?
+  sourceSignature      String?
+  provider             String?
+  model                String?
+  promptTokens         Int      @default(0)
+  completionTokens     Int      @default(0)
+  totalTokens          Int      @default(0)
+  version              Int      @default(1)
   documentIds          String[] @default([]) @db.Uuid
   documentTitles       String[] @default([])
   comparison           Json
@@ -867,4 +877,30 @@ model JudgmentComparison {
 
   @@index([ownerId, updatedAt])
   @@index([ownerId, createdAt])
+  @@index([ownerId, cacheKey, createdAt])
+}
+
+model JudgmentSummary {
+  id                   String    @id @default(uuid()) @db.Uuid
+  ownerId              String    @db.Uuid
+  documentId           String    @db.Uuid
+  version              Int       @default(1)
+  isActive             Boolean   @default(true)
+  summary              Json
+  citations            Json      @default("[]")
+  insufficientEvidence Boolean   @default(false)
+  provider             String?
+  model                String?
+  promptTokens         Int       @default(0)
+  completionTokens     Int       @default(0)
+  totalTokens          Int       @default(0)
+  sourceProcessedAt    DateTime?
+  createdAt            DateTime  @default(now())
+
+  owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version])
+  @@index([ownerId, createdAt])
+  @@index([documentId, isActive])
 }

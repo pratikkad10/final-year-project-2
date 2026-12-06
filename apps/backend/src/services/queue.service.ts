@@ -1,17 +1,20 @@
 import { Queue, QueueEvents } from 'bullmq';
 import IORedis, { type RedisOptions } from 'ioredis';
 import { env } from '../config/env';
+import { logger } from '../config/logger';
 
 export const PROCESSING_QUEUE = 'document-processing';
 
 export function redisConnectionOptions(): RedisOptions {
   const url = new URL(env.REDIS_URL);
+  const useTls = url.protocol === 'rediss:';
   return {
     host: url.hostname,
     port: Number(url.port || 6379),
     ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
     ...(url.username ? { username: decodeURIComponent(url.username) } : {}),
     ...(url.pathname && url.pathname.length > 1 ? { db: Number(url.pathname.slice(1)) } : {}),
+    ...(useTls ? { tls: {} } : {}),
     maxRetriesPerRequest: null,
   };
 }
@@ -31,6 +34,9 @@ export function getQueue(): Queue {
         removeOnFail: { age: 7 * 24 * 3600, count: 1000 },
       },
     });
+    queue.on('error', (err) => {
+      logger.warn({ err }, 'Processing queue Redis error');
+    });
   }
   return queue;
 }
@@ -40,6 +46,9 @@ export function getQueueEvents(): QueueEvents {
     queueEvents = new QueueEvents(PROCESSING_QUEUE, {
       connection: redisConnectionOptions(),
       prefix: `{${env.QUEUE_PREFIX}}`,
+    });
+    queueEvents.on('error', (err) => {
+      logger.warn({ err }, 'QueueEvents Redis error');
     });
   }
   return queueEvents;
@@ -85,7 +94,10 @@ export async function cancelProcessing(bullJobId: string | null, documentId: str
 export async function queueHealth(): Promise<{ ok: boolean; waiting: number; active: number; failed: number }> {
   try {
     const q = getQueue();
-    const counts = await q.getJobCounts('waiting', 'active', 'failed');
+    const counts = await Promise.race([
+      q.getJobCounts('waiting', 'active', 'failed'),
+      new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('Redis health timeout')), 3000)),
+    ]);
     return {
       ok: true,
       waiting: counts.waiting ?? 0,

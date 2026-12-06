@@ -31,8 +31,16 @@ Explain the court's findings, reasoning, relevant provisions, and facts using sh
 
 REWRITE_QUERY_SYSTEM = """You rewrite follow-up legal research questions into standalone search queries.
 
-Given recent conversation history and the user's latest question, output ONLY a single concise standalone search query that resolves pronouns or references (such as "that case", "this judgment", "the delay", "the respondent") using the prior turns.
-Do NOT answer the question. Do NOT explain anything. If the latest question is already self-contained or off-topic, return it unchanged.
+Return STRICT JSON with this shape:
+{
+  "rewrittenQuery": "string"
+}
+
+Rules:
+- Resolve pronouns or references (such as "that case", "this judgment", "the delay", "the respondent") using recent conversation turns.
+- Do NOT answer the question. Do NOT explain anything.
+- If the latest question is already self-contained or off-topic, return it unchanged inside "rewrittenQuery".
+- Output JSON only, without markdown fences.
 """
 
 SUMMARY_SYSTEM = """You summarise Indian court judgments using only the supplied passages.

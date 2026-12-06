@@ -261,6 +261,54 @@ export interface SummaryResponse extends SummaryPayload {
   citations: CitationItem[];
   insufficientEvidence: boolean;
   generatedAt: string;
+  cached?: boolean;
+  version?: number;
+  versionCount?: number;
+  versionId?: string;
+  provider?: string | null;
+  model?: string | null;
+}
+
+export interface CachedSummaryLookup {
+  exists: boolean;
+  summary: SummaryResponse | null;
+}
+
+export interface SummaryHistoryItem {
+  id: string;
+  documentId: string;
+  documentTitle: string;
+  court: string | null;
+  caseNumber: string | null;
+  decisionDate: string | null;
+  version: number;
+  versionCount: number;
+  overviewPreview: string;
+  decisionPreview: string;
+  issueCount: number;
+  citationCount: number;
+  provider: string | null;
+  model: string | null;
+  totalTokens: number;
+  createdAt: string;
+}
+
+export interface SummaryVersionItem {
+  id: string;
+  version: number;
+  isActive: boolean;
+  summary: SummaryResponse;
+  citations: CitationItem[];
+  provider: string | null;
+  model: string | null;
+  totalTokens: number;
+  createdAt: string;
+}
+
+export interface SummaryVersionsResponse {
+  documentId: string;
+  documentTitle: string;
+  versions: SummaryVersionItem[];
 }
 
 export interface ComparisonCaseEntry {
@@ -292,6 +340,10 @@ export interface ComparisonResponse {
   comparison: ComparisonPayload;
   citations: CitationItem[];
   insufficientEvidence: boolean;
+  cached?: boolean;
+  version?: number;
+  provider?: string | null;
+  model?: string | null;
   generatedAt: string;
   createdAt?: string;
   updatedAt?: string;
@@ -308,6 +360,10 @@ export interface ComparisonHistoryItem {
   differenceCount: number;
   conflictCount: number;
   citationCount: number;
+  version?: number;
+  provider?: string | null;
+  model?: string | null;
+  totalTokens?: number;
   createdAt: string;
   updatedAt: string;
 }

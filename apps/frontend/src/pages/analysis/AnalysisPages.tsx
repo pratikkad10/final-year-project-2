@@ -26,12 +26,16 @@ import { api, streamApi } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { cn, formatDate, formatDateTime, formatTimelineDate, relativeTime, titleCase } from '@/lib/utils';
 import type {
+  CachedSummaryLookup,
   ComparisonHistoryItem,
   ComparisonPayload,
   ComparisonResponse,
   Paginated,
+  SummaryHistoryItem,
   SummaryPayload,
   SummaryResponse,
+  SummaryVersionItem,
+  SummaryVersionsResponse,
 } from '@/types/api';
 import {
   Alert,
@@ -48,10 +52,12 @@ import {
 } from '@/components/ui/card';
 import { Input, Textarea } from '@/components/ui/input';
 import { ConfirmDialog, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlays';
-import { PaginationBar, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DocumentPicker, DocumentSelect } from '@/components/DocumentPicker';
 import { AnswerMarkdown } from '@/components/AnswerMarkdown';
 import { CitationList, openCitation } from '@/components/CitationList';
+import { ComparisonHistorySection } from '@/components/analysis/ComparisonHistorySection';
+import { SummaryHistorySection } from '@/components/analysis/SummaryHistorySection';
 
 function useInitialDocument() {
   const [params, setParams] = useSearchParams();
@@ -152,11 +158,41 @@ function SummaryBlock({ title, children }: { title: string; children: React.Reac
 export function SummaryPage() {
   const { documentId, setDocumentId } = useInitialDocument();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [summaryData, setSummaryData] = useState<SummaryResponse | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [stageMessage, setStageMessage] = useState('');
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [previewingVersionId, setPreviewingVersionId] = useState<string | null>(null);
+  const [deleteVersionTarget, setDeleteVersionTarget] = useState<SummaryVersionItem | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const previousSummaryRef = useRef<SummaryResponse | null>(null);
+  const autoTriggeredDocRef = useRef<string | null>(null);
+
+  const cachedQuery = useQuery({
+    queryKey: ['analysis', 'summary-cache', documentId],
+    queryFn: () => api<CachedSummaryLookup>(`/analysis/summary/${documentId}?cacheOnly=true`),
+    enabled: Boolean(documentId),
+    retry: false,
+  });
+
+  const versionsQuery = useQuery({
+    queryKey: ['analysis', 'summary-versions', documentId],
+    queryFn: () => api<SummaryVersionsResponse>(`/analysis/summaries/${documentId}`),
+    enabled: Boolean(documentId),
+    retry: false,
+  });
+
+  const librarySummariesQuery = useQuery({
+    queryKey: ['analysis', 'summaries', historyPage, historySearch],
+    queryFn: () => {
+      const q = historySearch.trim();
+      const searchPart = q ? `&query=${encodeURIComponent(q)}` : '';
+      return api<Paginated<SummaryHistoryItem>>(`/analysis/summaries?page=${historyPage}&limit=10${searchPart}`);
+    },
+  });
 
   const runSummaryStream = useCallback(
     async (docId: string, refresh: boolean) => {
@@ -165,11 +201,13 @@ export function SummaryPage() {
       abortRef.current = controller;
       setStreaming(true);
       setStreamError(null);
-      setStageMessage(refresh ? 'Regenerating structured summary...' : 'Loading judgment summary...');
-      if (refresh) {
-        setSummaryData((prev) => (prev ? { ...prev, citations: [] } : null));
-      } else {
+      setPreviewingVersionId(null);
+      setStageMessage(refresh ? 'Generating new summary version via AI...' : 'Generating judgment summary...');
+      if (!refresh) {
+        previousSummaryRef.current = null;
         setSummaryData(null);
+      } else {
+        previousSummaryRef.current = summaryData;
       }
 
       await streamApi(
@@ -191,236 +229,378 @@ export function SummaryPage() {
           },
           onDone: (payload) => {
             if (controller.signal.aborted) return;
-            setSummaryData(payload as unknown as SummaryResponse);
+            const completed = payload as unknown as SummaryResponse;
+            setSummaryData(completed);
+            previousSummaryRef.current = completed;
             setStreaming(false);
             setStageMessage('');
-            if (refresh) notify.success('Summary regenerated from the stored passages');
+            void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-cache', docId] });
+            void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-versions', docId] });
+            void queryClient.invalidateQueries({ queryKey: ['analysis', 'summaries'] });
+            void queryClient.invalidateQueries({ queryKey: ['document', docId] });
+            if (refresh) notify.success('New summary version saved to history');
           },
           onError: (message) => {
             if (controller.signal.aborted) return;
+            if (previousSummaryRef.current) {
+              setSummaryData(previousSummaryRef.current);
+            }
             setStreamError(message);
             setStreaming(false);
             setStageMessage('');
+            notify.error(message);
           },
         },
         controller.signal,
       );
       if (!controller.signal.aborted) setStreaming(false);
     },
-    [],
+    [queryClient, summaryData],
   );
 
   useEffect(() => {
-    if (!documentId) {
-      abortRef.current?.abort();
-      setSummaryData(null);
-      setStreaming(false);
-      setStreamError(null);
-      setStageMessage('');
-      return;
-    }
-    void runSummaryStream(documentId, false);
+    abortRef.current?.abort();
+    setStreaming(false);
+    setStageMessage('');
+    setStreamError(null);
+    setPreviewingVersionId(null);
+    autoTriggeredDocRef.current = null;
+    previousSummaryRef.current = null;
+    setSummaryData(null);
     return () => {
       abortRef.current?.abort();
     };
-  }, [documentId, runSummaryStream]);
+  }, [documentId]);
+
+  useEffect(() => {
+    if (!documentId || streaming || previewingVersionId) return;
+    if (cachedQuery.isLoading || !cachedQuery.data) return;
+
+    if (cachedQuery.data.exists && cachedQuery.data.summary) {
+      setSummaryData(cachedQuery.data.summary);
+      previousSummaryRef.current = cachedQuery.data.summary;
+      return;
+    }
+
+    if (!cachedQuery.data.exists && autoTriggeredDocRef.current !== documentId) {
+      autoTriggeredDocRef.current = documentId;
+      void runSummaryStream(documentId, false);
+    }
+  }, [documentId, cachedQuery.isLoading, cachedQuery.data, streaming, previewingVersionId, runSummaryStream]);
 
   const stopStream = () => {
     abortRef.current?.abort();
     setStreaming(false);
     setStageMessage('');
+    if (previousSummaryRef.current) {
+      setSummaryData(previousSummaryRef.current);
+    }
   };
+
+  const activateVersionMutation = useMutation({
+    mutationFn: (ver: SummaryVersionItem) =>
+      api<SummaryResponse>(`/analysis/summaries/${documentId}/versions/${ver.id}/activate`, { method: 'POST' }),
+    onSuccess: (activated) => {
+      setPreviewingVersionId(null);
+      setSummaryData(activated);
+      previousSummaryRef.current = activated;
+      notify.success(`Restored version ${activated.version} as active`);
+      if (documentId) {
+        void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-cache', documentId] });
+        void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-versions', documentId] });
+        void queryClient.invalidateQueries({ queryKey: ['analysis', 'summaries'] });
+        void queryClient.invalidateQueries({ queryKey: ['document', documentId] });
+      }
+    },
+    onError: (err: Error) => notify.error(err),
+  });
+
+  const deleteVersionMutation = useMutation({
+    mutationFn: (ver: SummaryVersionItem) =>
+      api<{ deleted: boolean }>(`/analysis/summaries/${documentId}/versions/${ver.id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      notify.success('Summary version deleted');
+      setDeleteVersionTarget(null);
+      setPreviewingVersionId(null);
+      if (documentId) {
+        void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-cache', documentId] });
+        void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-versions', documentId] });
+        void queryClient.invalidateQueries({ queryKey: ['analysis', 'summaries'] });
+        void queryClient.invalidateQueries({ queryKey: ['document', documentId] });
+      }
+    },
+    onError: (err: Error) => notify.error(err),
+  });
 
   const data = summaryData;
 
   return (
-    <div>
-      <PageHeader
-        title="Judgment summary"
-        description="A structured case summary created directly from the judgment text, with page-level citations."
-        breadcrumbs={[{ label: 'Analysis' }, { label: 'Judgment Summary' }]}
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate(documentId ? `/analysis/compare?documentId=${documentId}` : '/analysis/compare')}
-          >
-            <GitCompareArrows /> Compare with others
-          </Button>
-        }
-      />
+    <div className="space-y-6">
+      <div>
+        <PageHeader
+          title="Judgment summary"
+          description="Structured case summaries cached in Postgres so repeated views save tokens, with version history preserved when you regenerate."
+          breadcrumbs={[{ label: 'Analysis' }, { label: 'Judgment Summary' }]}
+          actions={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate(documentId ? `/analysis/compare?documentId=${documentId}` : '/analysis/compare')}
+            >
+              <GitCompareArrows /> Compare with others
+            </Button>
+          }
+        />
 
-      <JudgmentSelectBar
-        documentId={documentId}
-        onChange={setDocumentId}
-        hint="Select a single processed judgment from the dropdown to inspect or regenerate its structured summary."
-        actions={
-          documentId && (data || streaming) ? (
-            <>
-              <Badge variant={data?.citations.length ? 'success' : 'warning'} dot>
-                {data?.citations.length ?? 0} verified citations
-              </Badge>
-              {streaming ? (
-                <Button variant="outline" size="sm" onClick={stopStream}>
-                  <Square /> Stop generating
-                </Button>
-              ) : (
-                <Button variant="outline" size="sm" onClick={() => void runSummaryStream(documentId, true)}>
-                  <RefreshCw /> Regenerate summary
-                </Button>
-              )}
-            </>
-          ) : undefined
-        }
-      />
+        <JudgmentSelectBar
+          documentId={documentId}
+          onChange={setDocumentId}
+          fallbackTitle={versionsQuery.data?.documentTitle}
+          hint="Select a processed judgment to load its stored summary from the database, switch versions, or regenerate via AI."
+          actions={
+            documentId && (data || streaming || cachedQuery.isLoading) ? (
+              <>
+                {data ? (
+                  <Badge variant={data.citations.length ? 'success' : 'warning'} dot>
+                    {data.citations.length} verified citations
+                  </Badge>
+                ) : null}
+                {data?.version ? <Badge variant="outline">v{data.version}</Badge> : null}
+                {data?.cached ? <Badge variant="outline">From database</Badge> : null}
+                {streaming ? (
+                  <Button variant="outline" size="sm" onClick={stopStream}>
+                    <Square /> Stop generating
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => void runSummaryStream(documentId, true)}>
+                    <RefreshCw /> Regenerate summary
+                  </Button>
+                )}
+              </>
+            ) : undefined
+          }
+        />
 
-      <div className="min-w-0 space-y-3">
-        {!documentId ? (
-          <EmptyState
-            title="Select a judgment"
-            description="Choose a processed judgment from the dropdown above to see its overview, issues, reasoning and decision with citations."
-            icon={<BookOpen className="size-5" />}
-          />
-        ) : streamError ? (
-          <Alert variant="warning" title="Summary unavailable">
-            {streamError}{' '}
-            <button type="button" className="underline" onClick={() => void runSummaryStream(documentId, false)}>
-              Retry
-            </button>
-          </Alert>
-        ) : streaming && !data ? (
-          <div className="space-y-3">
-            <Card>
-              <CardContent className="flex items-center justify-between gap-2 text-[12.5px] text-muted-foreground">
-                <span className="flex items-center gap-2">
-                  <Spinner className="size-4 text-primary" /> {stageMessage || 'Preparing structured judgment summary...'}
-                </span>
-                <Button variant="outline" size="sm" onClick={stopStream}>
-                  <Square /> Stop
-                </Button>
-              </CardContent>
-            </Card>
-            {Array.from({ length: 4 }).map((_, index) => (
-              <Skeleton key={index} className="h-24 w-full" />
-            ))}
-          </div>
-        ) : data ? (
-          <div className="space-y-3">
-            {streaming ? (
-              <Card className="border-primary/30 bg-primary/5">
-                <CardContent className="flex items-center justify-between gap-2 py-2.5 text-[12px] text-foreground">
+        <div className="min-w-0 space-y-3">
+          {streamError ? (
+            <Alert variant="warning" title="Summary generation failed">
+              {streamError}{' '}
+              {documentId ? (
+                <button type="button" className="underline" onClick={() => void runSummaryStream(documentId, Boolean(data))}>
+                  Retry
+                </button>
+              ) : null}
+            </Alert>
+          ) : null}
+
+          {!documentId ? (
+            <EmptyState
+              title="Select a judgment"
+              description="Choose a processed judgment above or open any saved summary from the Summary history section below."
+              icon={<BookOpen className="size-5" />}
+            />
+          ) : (cachedQuery.isLoading || streaming) && !data ? (
+            <div className="space-y-3">
+              <Card>
+                <CardContent className="flex items-center justify-between gap-2 text-[12.5px] text-muted-foreground">
                   <span className="flex items-center gap-2">
-                    <Spinner className="size-3.5 text-primary" /> {stageMessage || 'Streaming summary sections...'}
+                    <Spinner className="size-4 text-primary" />{' '}
+                    {stageMessage || 'Checking stored summary in database...'}
                   </span>
-                  <Badge variant="primary" dot>Live</Badge>
+                  {streaming ? (
+                    <Button variant="outline" size="sm" onClick={stopStream}>
+                      <Square /> Stop
+                    </Button>
+                  ) : null}
                 </CardContent>
               </Card>
-            ) : null}
-            <Card>
-              <CardHeader className="flex-row items-center justify-between">
-                <div>
-                  <CardTitle>Case overview</CardTitle>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {streaming ? 'Streaming live...' : `Generated ${formatDate(data.generatedAt)}`}
-                  </p>
-                </div>
-                <Badge variant="outline">{data.legalIssues.length} issues</Badge>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <AnswerMarkdown
-                  content={data.caseOverview || (streaming ? 'Drafting overview...' : 'Not recorded')}
-                  citations={data.citations}
-                  onCitationClick={(citation) => openCitation(navigate, citation)}
-                />
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <SummaryBlock title="Parties">
-                    <AnswerMarkdown
-                      content={data.parties || (streaming ? '...' : 'Not recorded')}
-                      citations={data.citations}
-                      onCitationClick={(citation) => openCitation(navigate, citation)}
-                    />
-                  </SummaryBlock>
-                  <SummaryBlock title="Provisions">
-                    <AnswerMarkdown
-                      content={data.provisions.length ? data.provisions.join('; ') : streaming ? '...' : 'None identified'}
-                      citations={data.citations}
-                      onCitationClick={(citation) => openCitation(navigate, citation)}
-                    />
-                  </SummaryBlock>
-                  <SummaryBlock title="Facts">
-                    <AnswerMarkdown
-                      content={data.facts || (streaming ? '...' : 'Not recorded')}
-                      citations={data.citations}
-                      onCitationClick={(citation) => openCitation(navigate, citation)}
-                    />
-                  </SummaryBlock>
-                  <SummaryBlock title="Arguments">
-                    <AnswerMarkdown
-                      content={data.arguments || (streaming ? '...' : 'Not recorded')}
-                      citations={data.citations}
-                      onCitationClick={(citation) => openCitation(navigate, citation)}
-                    />
-                  </SummaryBlock>
-                </div>
-                <SummaryBlock title="Legal issues">
-                  {data.legalIssues.length ? (
-                    <ul className="list-disc space-y-1 pl-4">
-                      {data.legalIssues.map((issue, idx) => (
-                        <li key={`${idx}-${issue.slice(0, 24)}`}>
-                          <AnswerMarkdown
-                            content={issue}
-                            citations={data.citations}
-                            onCitationClick={(citation) => openCitation(navigate, citation)}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  ) : streaming ? (
-                    '...'
-                  ) : (
-                    'None identified'
-                  )}
-                </SummaryBlock>
-                <SummaryBlock title="Reasoning">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Skeleton key={index} className="h-24 w-full" />
+              ))}
+            </div>
+          ) : data ? (
+            <div className="space-y-3">
+              {streaming ? (
+                <Card className="border-primary/30 bg-primary/5">
+                  <CardContent className="flex items-center justify-between gap-2 py-2.5 text-[12px] text-foreground">
+                    <span className="flex items-center gap-2">
+                      <Spinner className="size-3.5 text-primary" /> {stageMessage || 'Generating new summary version...'}
+                    </span>
+                    <Badge variant="primary" dot>Live</Badge>
+                  </CardContent>
+                </Card>
+              ) : null}
+              <Card>
+                <CardHeader className="flex-row items-center justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CardTitle>Case overview</CardTitle>
+                      {previewingVersionId ? <Badge variant="primary">Viewing saved version</Badge> : null}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {streaming
+                        ? 'Streaming live...'
+                        : `${data.cached ? 'Loaded from database' : 'Generated'} ${formatDate(data.generatedAt)}${data.model ? ` • ${data.model}` : ''}`}
+                    </p>
+                  </div>
+                  <Badge variant="outline">{data.legalIssues.length} issues</Badge>
+                </CardHeader>
+                <CardContent className="space-y-3">
                   <AnswerMarkdown
-                    content={data.reasoning || (streaming ? '...' : 'Not recorded')}
+                    content={data.caseOverview || (streaming ? 'Drafting overview...' : 'Not recorded')}
                     citations={data.citations}
                     onCitationClick={(citation) => openCitation(navigate, citation)}
                   />
-                </SummaryBlock>
-                <SummaryBlock title="Decision">
-                  <AnswerMarkdown
-                    content={data.decision || (streaming ? '...' : 'Not recorded')}
-                    citations={data.citations}
-                    onCitationClick={(citation) => openCitation(navigate, citation)}
-                  />
-                </SummaryBlock>
-                {data.observations.length ? (
-                  <SummaryBlock title="Observations">
-                    <ul className="list-disc space-y-1 pl-4">
-                      {data.observations.map((observation, idx) => (
-                        <li key={`${idx}-${observation.slice(0, 24)}`}>
-                          <AnswerMarkdown
-                            content={observation}
-                            citations={data.citations}
-                            onCitationClick={(citation) => openCitation(navigate, citation)}
-                          />
-                        </li>
-                      ))}
-                    </ul>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <SummaryBlock title="Parties">
+                      <AnswerMarkdown
+                        content={data.parties || (streaming ? '...' : 'Not recorded')}
+                        citations={data.citations}
+                        onCitationClick={(citation) => openCitation(navigate, citation)}
+                      />
+                    </SummaryBlock>
+                    <SummaryBlock title="Provisions">
+                      <AnswerMarkdown
+                        content={data.provisions.length ? data.provisions.join('; ') : streaming ? '...' : 'None identified'}
+                        citations={data.citations}
+                        onCitationClick={(citation) => openCitation(navigate, citation)}
+                      />
+                    </SummaryBlock>
+                    <SummaryBlock title="Facts">
+                      <AnswerMarkdown
+                        content={data.facts || (streaming ? '...' : 'Not recorded')}
+                        citations={data.citations}
+                        onCitationClick={(citation) => openCitation(navigate, citation)}
+                      />
+                    </SummaryBlock>
+                    <SummaryBlock title="Arguments">
+                      <AnswerMarkdown
+                        content={data.arguments || (streaming ? '...' : 'Not recorded')}
+                        citations={data.citations}
+                        onCitationClick={(citation) => openCitation(navigate, citation)}
+                      />
+                    </SummaryBlock>
+                  </div>
+                  <SummaryBlock title="Legal issues">
+                    {data.legalIssues.length ? (
+                      <ul className="list-disc space-y-1 pl-4">
+                        {data.legalIssues.map((issue, idx) => (
+                          <li key={`${idx}-${issue.slice(0, 24)}`}>
+                            <AnswerMarkdown
+                              content={issue}
+                              citations={data.citations}
+                              onCitationClick={(citation) => openCitation(navigate, citation)}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : streaming ? (
+                      '...'
+                    ) : (
+                      'None identified'
+                    )}
                   </SummaryBlock>
-                ) : null}
-                {!streaming ? (
-                  <CitationList citations={data.citations.map((citation) => ({ ...citation, documentTitle: citation.documentTitle ?? 'This judgment' }))} />
-                ) : null}
-              </CardContent>
-            </Card>
-            <p className="text-[10.5px] text-muted-foreground">
-              Generated content is a research aid. Always verify the cited page before relying on it.
-            </p>
-          </div>
-        ) : null}
+                  <SummaryBlock title="Reasoning">
+                    <AnswerMarkdown
+                      content={data.reasoning || (streaming ? '...' : 'Not recorded')}
+                      citations={data.citations}
+                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                    />
+                  </SummaryBlock>
+                  <SummaryBlock title="Decision">
+                    <AnswerMarkdown
+                      content={data.decision || (streaming ? '...' : 'Not recorded')}
+                      citations={data.citations}
+                      onCitationClick={(citation) => openCitation(navigate, citation)}
+                    />
+                  </SummaryBlock>
+                  {data.observations.length ? (
+                    <SummaryBlock title="Observations">
+                      <ul className="list-disc space-y-1 pl-4">
+                        {data.observations.map((observation, idx) => (
+                          <li key={`${idx}-${observation.slice(0, 24)}`}>
+                            <AnswerMarkdown
+                              content={observation}
+                              citations={data.citations}
+                              onCitationClick={(citation) => openCitation(navigate, citation)}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </SummaryBlock>
+                  ) : null}
+                  {!streaming ? (
+                    <CitationList
+                      citations={data.citations.map((citation) => ({
+                        ...citation,
+                        documentTitle: citation.documentTitle ?? 'This judgment',
+                      }))}
+                    />
+                  ) : null}
+                </CardContent>
+              </Card>
+              <p className="text-[10.5px] text-muted-foreground">
+                Generated content is a research aid. Always verify the cited page before relying on it.
+              </p>
+            </div>
+          ) : null}
+        </div>
       </div>
+
+      <section aria-label="Summary history section">
+        <SummaryHistorySection
+          selectedDocumentId={documentId}
+          selectedDocumentTitle={versionsQuery.data?.documentTitle}
+          versions={versionsQuery.data?.versions ?? []}
+          versionsLoading={versionsQuery.isLoading}
+          previewingVersionId={previewingVersionId}
+          libraryData={librarySummariesQuery.data}
+          libraryLoading={librarySummariesQuery.isLoading}
+          search={historySearch}
+          onSearchChange={(val) => {
+            setHistorySearch(val);
+            setHistoryPage(1);
+          }}
+          onPageChange={setHistoryPage}
+          disabled={streaming || activateVersionMutation.isPending || deleteVersionMutation.isPending}
+          onSelectDocument={(id) => {
+            setPreviewingVersionId(null);
+            setDocumentId(id);
+          }}
+          onPreviewVersion={(ver) => {
+            setPreviewingVersionId(ver.id);
+            setSummaryData({
+              ...ver.summary,
+              citations: ver.citations,
+              cached: true,
+              version: ver.version,
+              versionId: ver.id,
+              provider: ver.provider,
+              model: ver.model,
+              generatedAt: ver.createdAt,
+            });
+          }}
+          onActivateVersion={(ver) => activateVersionMutation.mutate(ver)}
+          onDeleteVersion={(ver) => setDeleteVersionTarget(ver)}
+        />
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(deleteVersionTarget)}
+        onOpenChange={(open) => !open && setDeleteVersionTarget(null)}
+        title="Delete summary version?"
+        description={
+          deleteVersionTarget
+            ? `Version ${deleteVersionTarget.version} will be permanently removed from this judgment's summary history.`
+            : 'This summary version will be deleted.'
+        }
+        confirmLabel="Delete version"
+        destructive
+        loading={deleteVersionMutation.isPending}
+        onConfirm={() => {
+          if (deleteVersionTarget) deleteVersionMutation.mutate(deleteVersionTarget);
+        }}
+      />
     </div>
   );
 }
@@ -444,6 +624,8 @@ export function ComparePage() {
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const resultSectionRef = useRef<HTMLDivElement | null>(null);
+  const historySectionRef = useRef<HTMLElement | null>(null);
+  const previousCompareRef = useRef<ComparisonResponse | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -510,10 +692,20 @@ export function ComparePage() {
     setStreaming(false);
     setStageMessage('');
     setStreamError(null);
+    previousCompareRef.current = null;
     setCompareData(null);
     const next = new URLSearchParams(params);
     next.delete('comparisonId');
     setParams(next);
+  };
+
+  const scrollToHistory = () => {
+    const el = historySectionRef.current;
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      showAllHistory();
+    }
   };
 
   const startNewComparison = () => {
@@ -521,6 +713,7 @@ export function ComparePage() {
     setStreaming(false);
     setStageMessage('');
     setStreamError(null);
+    previousCompareRef.current = null;
     setCompareData(null);
     setSelected([]);
     setFocus('');
@@ -562,7 +755,7 @@ export function ComparePage() {
     onError: (err: Error) => notify.error(err),
   });
 
-  const runCompare = async (overrideIds?: string[], overrideFocus?: string | null) => {
+  const runCompare = async (overrideIds?: string[], overrideFocus?: string | null, refresh = false) => {
     const targetIds = overrideIds ?? selected;
     const targetFocus = overrideFocus !== undefined ? overrideFocus ?? '' : focus;
     if (targetIds.length < 2 || streaming) return;
@@ -570,20 +763,27 @@ export function ComparePage() {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    previousCompareRef.current = compareData;
     setStreaming(true);
     setStreamError(null);
-    setStageMessage(`Loading passages from ${targetIds.length} judgments...`);
-    setCompareData(null);
-    if (comparisonIdParam) {
-      const next = new URLSearchParams(params);
-      next.delete('comparisonId');
-      setParams(next, { replace: true });
+    setStageMessage(
+      refresh
+        ? `Generating fresh AI comparison across ${targetIds.length} judgments...`
+        : `Checking saved comparisons for ${targetIds.length} judgments...`,
+    );
+    if (!refresh) {
+      setCompareData(null);
+      if (comparisonIdParam) {
+        const next = new URLSearchParams(params);
+        next.delete('comparisonId');
+        setParams(next, { replace: true });
+      }
     }
     scrollToResult();
 
     await streamApi(
       '/analysis/compare/stream',
-      { documentIds: targetIds, focus: targetFocus.trim() || undefined },
+      { documentIds: targetIds, focus: targetFocus.trim() || undefined, refresh },
       {
         onStage: ({ message }) => {
           if (!controller.signal.aborted && message) setStageMessage(message);
@@ -601,6 +801,7 @@ export function ComparePage() {
           if (controller.signal.aborted) return;
           const completed = payload as unknown as ComparisonResponse;
           setCompareData(completed);
+          previousCompareRef.current = completed;
           setStreaming(false);
           setStageMessage('');
           if (completed.id) {
@@ -610,10 +811,14 @@ export function ComparePage() {
             next.set('comparisonId', completed.id);
             setParams(next, { replace: true });
           }
+          if (refresh) notify.success('New comparison version saved to history');
           void queryClient.invalidateQueries({ queryKey: ['analysis', 'comparisons'] });
         },
         onError: (message) => {
           if (controller.signal.aborted) return;
+          if (previousCompareRef.current) {
+            setCompareData(previousCompareRef.current);
+          }
           setStreamError(message);
           setStreaming(false);
           setStageMessage('');
@@ -629,11 +834,13 @@ export function ComparePage() {
     abortRef.current?.abort();
     setStreaming(false);
     setStageMessage('');
+    if (previousCompareRef.current) {
+      setCompareData(previousCompareRef.current);
+    }
   };
 
   const recentItems = recentHistoryQuery.data?.items ?? [];
   const totalSavedCount = recentHistoryQuery.data?.pagination.total ?? 0;
-  const historyItems = historyListQuery.data?.items ?? [];
   const activeComparisonId = compareData?.id ?? comparisonIdParam;
   const missingSourceCount =
     compareData?.documentIds && compareData?.availableDocumentIds
@@ -650,7 +857,7 @@ export function ComparePage() {
           compareData || comparisonIdParam || selected.length > 0 ? (
             <>
               {compareData || comparisonIdParam ? (
-                <Button variant="outline" size="sm" onClick={showAllHistory} disabled={streaming}>
+                <Button variant="outline" size="sm" onClick={scrollToHistory} disabled={streaming}>
                   <History /> History{totalSavedCount > 0 ? ` (${totalSavedCount})` : ''}
                 </Button>
               ) : null}
@@ -684,7 +891,12 @@ export function ComparePage() {
                 placeholder="e.g. standard for grant of anticipatory bail"
               />
               <div className="flex gap-2">
-                <Button className="flex-1" onClick={() => void runCompare()} loading={streaming} disabled={selected.length < 2 || streaming}>
+                <Button
+                  className="flex-1"
+                  onClick={() => void runCompare(undefined, undefined, false)}
+                  loading={streaming}
+                  disabled={selected.length < 2 || streaming}
+                >
                   <GitCompareArrows /> Compare {selected.length || ''} judgments
                 </Button>
                 {streaming ? (
@@ -794,14 +1006,16 @@ export function ComparePage() {
             </Card>
           ) : null}
 
-          {streamError && !compareData ? (
+          {streamError ? (
             <Alert variant="danger" title="Comparison failed">
               {streamError}{' '}
-              <button type="button" className="underline" onClick={() => void runCompare()}>
+              <button type="button" className="underline" onClick={() => void runCompare(undefined, undefined, Boolean(compareData))}>
                 Retry
               </button>
             </Alert>
-          ) : comparisonIdParam && detailQuery.isLoading && !compareData ? (
+          ) : null}
+
+          {comparisonIdParam && detailQuery.isLoading && !compareData ? (
             <div className="space-y-3">
               <Skeleton className="h-16 w-full" />
               <Skeleton className="h-64 w-full" />
@@ -827,6 +1041,8 @@ export function ComparePage() {
                         <span className="text-[13px] font-semibold text-foreground">
                           {compareData.title ?? `${compareData.comparison.cases.length} judgments compared`}
                         </span>
+                        {compareData.version ? <Badge variant="outline">v{compareData.version}</Badge> : null}
+                        {compareData.cached ? <Badge variant="outline">From database</Badge> : null}
                         {compareData.focus ? <Badge variant="outline">Focus: {compareData.focus}</Badge> : null}
                         {missingSourceCount > 0 ? (
                           <Badge variant="warning" dot>
@@ -835,7 +1051,8 @@ export function ComparePage() {
                         ) : null}
                       </div>
                       <p className="text-[11px] text-muted-foreground">
-                        Saved {formatDateTime(compareData.generatedAt)}
+                        {compareData.cached ? 'Loaded saved comparison' : 'Saved'} {formatDateTime(compareData.generatedAt)}
+                        {compareData.model ? ` • ${compareData.model}` : ''}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -850,6 +1067,7 @@ export function ComparePage() {
                             void runCompare(
                               compareData.availableDocumentIds ?? selected,
                               compareData.focus ?? focus,
+                              true,
                             )
                           }
                         >
@@ -1052,121 +1270,27 @@ export function ComparePage() {
                 </Card>
               ) : null}
             </>
-          ) : historyListQuery.isLoading ? (
-            <div className="space-y-3">
-              <Skeleton className="h-16 w-full" />
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-24 w-full" />
-            </div>
-          ) : historyItems.length > 0 || historySearch.trim().length > 0 ? (
-            <Card className="overflow-hidden">
-              <CardHeader className="flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <CardTitle>Comparison history</CardTitle>
-                    <Badge variant="outline">{historyListQuery.data?.pagination.total ?? 0}</Badge>
-                  </div>
-                  <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                    Select two to four judgments on the left to start a new comparison, or reopen a saved comparison below.
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setClearConfirmOpen(true)}
-                  disabled={(historyListQuery.data?.pagination.total ?? 0) === 0 || clearHistoryMutation.isPending}
-                >
-                  <Trash2 /> Clear history
-                </Button>
-              </CardHeader>
-              <CardContent className="space-y-3 pt-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={historySearch}
-                    onChange={(event) => {
-                      setHistorySearch(event.target.value);
-                      setHistoryPage(1);
-                    }}
-                    placeholder="Filter comparison history by case name or focus"
-                    className="pl-8"
-                    aria-label="Filter comparison history"
-                  />
-                </div>
+          ) : null}
 
-                {historyItems.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-muted-foreground">
-                    No saved comparisons matched “{historySearch}”.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-border rounded-md border border-border">
-                    {historyItems.map((item) => (
-                      <div key={item.id} className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openHistoryItem(item)}
-                            className="text-left text-[13px] font-semibold text-foreground hover:text-primary hover:underline"
-                          >
-                            {item.title}
-                          </button>
-                          {item.focus ? (
-                            <p className="text-[11.5px] text-primary">Focus: {item.focus}</p>
-                          ) : null}
-                          {item.documentTitles.length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5 pt-0.5">
-                              {item.documentTitles.map((docTitle, index) => (
-                                <span
-                                  key={`${item.id}-${index}`}
-                                  className="inline-flex max-w-full items-center truncate rounded border border-border/80 bg-muted/40 px-2 py-0.5 text-[11px] text-foreground/85"
-                                >
-                                  {docTitle}
-                                </span>
-                              ))}
-                            </div>
-                          ) : null}
-                          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted-foreground">
-                            <span>{quantity(item.caseCount, 'judgment')}</span>
-                            <span>{quantity(item.similarityCount, 'similarity', 'similarities')}</span>
-                            <span>{quantity(item.differenceCount, 'difference')}</span>
-                            <span>{quantity(item.conflictCount, 'conflict')}</span>
-                            <span>{quantity(item.citationCount, 'source')}</span>
-                            <span>• {formatDateTime(item.createdAt)}</span>
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <Button size="sm" variant="outline" onClick={() => openHistoryItem(item)}>
-                            Open
-                          </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`Delete comparison ${item.title}`}
-                            onClick={() => setDeleteTarget(item)}
-                            className="text-muted-foreground hover:text-destructive"
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <PaginationBar
-                  pagination={historyListQuery.data?.pagination}
-                  onPageChange={setHistoryPage}
-                  label="Comparisons"
-                />
-              </CardContent>
-            </Card>
-          ) : (
-            <EmptyState
-              title="Nothing compared yet"
-              description="Select at least two judgments and run the comparison. Every point links back to the matching judgment page, and completed comparisons stay saved in your history."
-              icon={<GitCompareArrows className="size-5" />}
+          <section ref={historySectionRef} aria-label="Comparison history section">
+            <ComparisonHistorySection
+              data={historyListQuery.data}
+              isLoading={historyListQuery.isLoading}
+              search={historySearch}
+              onSearchChange={(val) => {
+                setHistorySearch(val);
+                setHistoryPage(1);
+              }}
+              onPageChange={setHistoryPage}
+              activeComparisonId={activeComparisonId}
+              disabled={streaming || deleteComparisonMutation.isPending}
+              onOpen={openHistoryItem}
+              onRecompare={(item) => void runCompare(item.documentIds, item.focus ?? '', true)}
+              onDelete={setDeleteTarget}
+              onClearAll={() => setClearConfirmOpen(true)}
+              isClearing={clearHistoryMutation.isPending}
             />
-          )}
+          </section>
         </div>
       </div>
 

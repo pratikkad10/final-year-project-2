@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { AppError, ServiceUnavailableError } from '../utils/errors';
@@ -9,10 +10,153 @@ import type {
   EntityResult,
   EvidenceChunk,
   ExtractionResult,
+  MetadataExtractionResult,
   ProviderStatus,
   SummaryResult,
   TimelineResult,
 } from './ai.types';
+
+const AIUsageSchema = z
+  .object({
+    promptTokens: z.number().nonnegative().default(0),
+    completionTokens: z.number().nonnegative().default(0),
+    totalTokens: z.number().nonnegative().default(0),
+  })
+  .default({ promptTokens: 0, completionTokens: 0, totalTokens: 0 });
+
+const SummaryPayloadSchema = z.object({
+  caseOverview: z.string(),
+  parties: z.string(),
+  facts: z.string(),
+  legalIssues: z.array(z.string()),
+  arguments: z.string(),
+  provisions: z.array(z.string()),
+  reasoning: z.string(),
+  decision: z.string(),
+  observations: z.array(z.string()),
+});
+
+const SummaryResultSchema: z.ZodType<SummaryResult, z.ZodTypeDef, unknown> = z.object({
+  summary: SummaryPayloadSchema,
+  citedChunkIds: z.array(z.string()).default([]),
+  provider: z.string().default('unknown'),
+  model: z.string().default('unknown'),
+  usage: AIUsageSchema,
+});
+
+const ComparisonCaseSchema = z.object({
+  documentId: z.string(),
+  title: z.string(),
+  facts: z.string(),
+  legalIssues: z.array(z.string()),
+  arguments: z.string(),
+  reasoning: z.string(),
+  provisions: z.array(z.string()),
+  decision: z.string(),
+});
+
+const ComparisonResultSchema: z.ZodType<ComparisonResult, z.ZodTypeDef, unknown> = z.object({
+  comparison: z.object({
+    cases: z.array(ComparisonCaseSchema),
+    similarities: z.array(z.string()),
+    differences: z.array(z.string()),
+    conflicts: z.array(z.string()),
+    conclusion: z.string(),
+  }),
+  citedChunkIds: z.array(z.string()).default([]),
+  provider: z.string().default('unknown'),
+  model: z.string().default('unknown'),
+  usage: AIUsageSchema,
+});
+
+const AnswerResultSchema: z.ZodType<AnswerResult, z.ZodTypeDef, unknown> = z.object({
+  answer: z.string(),
+  citedChunkIds: z.array(z.string()).default([]),
+  insufficientEvidence: z.boolean().default(false),
+  evidenceQuality: z.enum(['strong', 'moderate', 'weak', 'insufficient']).default('moderate'),
+  provider: z.string().default('unknown'),
+  model: z.string().default('unknown'),
+  usage: AIUsageSchema,
+});
+
+const RewriteQuerySchema = z.object({
+  rewrittenQuery: z.string(),
+});
+
+const EntityResultSchema: z.ZodType<EntityResult, z.ZodTypeDef, unknown> = z.object({
+  entities: z.array(
+    z.object({
+      type: z.string(),
+      value: z.string(),
+      normalizedValue: z.string().nullable().optional(),
+      pageNumber: z.number().nullable().optional(),
+      paragraphNumber: z.number().nullable().optional(),
+      chunkId: z.string().nullable().optional(),
+      confidence: z.number().nullable().optional(),
+    }),
+  ),
+  provider: z.string().default('unknown'),
+  model: z.string().default('unknown'),
+  usage: AIUsageSchema,
+});
+
+const TimelineResultSchema: z.ZodType<TimelineResult, z.ZodTypeDef, unknown> = z.object({
+  events: z.array(
+    z.object({
+      dateText: z.string().nullable().optional(),
+      eventDate: z.string().nullable().optional(),
+      description: z.string(),
+      pageNumber: z.number().nullable().optional(),
+      chunkId: z.string().nullable().optional(),
+    }),
+  ),
+  provider: z.string().default('unknown'),
+  model: z.string().default('unknown'),
+  usage: AIUsageSchema,
+});
+
+const MetadataResultSchema: z.ZodType<MetadataExtractionResult, z.ZodTypeDef, unknown> = z.object({
+  title: z.string().nullable(),
+  court: z.string().nullable(),
+  caseNumber: z.string().nullable(),
+  decisionDate: z.string().nullable(),
+  judges: z.array(z.string()),
+  petitioners: z.array(z.string()),
+  respondents: z.array(z.string()),
+  advocates: z.array(z.string()),
+  acts: z.array(z.string()),
+  sections: z.array(z.string()),
+  keywords: z.array(z.string()),
+  provider: z.string(),
+});
+
+const EmbeddingResultSchema: z.ZodType<EmbeddingResult, z.ZodTypeDef, unknown> = z.object({
+  vectors: z.array(z.array(z.number())),
+  model: z.string(),
+  dimensions: z.number().int().positive(),
+  usage: z.object({
+    promptTokens: z.number().nonnegative().default(0),
+    totalTokens: z.number().nonnegative().default(0),
+  }),
+  provider: z.string(),
+});
+
+function parseAiPayload<T>(
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  raw: unknown,
+  contextLabel: string,
+): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new AIServiceError(
+      `The AI service returned an unexpected ${contextLabel} format`,
+      'AI_INVALID_RESPONSE',
+      502,
+      { issues: parsed.error.issues.slice(0, 5) },
+    );
+  }
+  return parsed.data;
+}
 
 interface RequestOptions {
   method?: 'GET' | 'POST';
@@ -132,16 +276,18 @@ export const aiClient = {
     });
   },
 
-  async extractMetadata(text: string): Promise<import('./ai.types').MetadataExtractionResult> {
-    return aiRequest('/internal/extract/metadata', { body: { text }, retries: 0, timeoutMs: 30000 });
+  async extractMetadata(text: string): Promise<MetadataExtractionResult> {
+    const raw = await aiRequest<unknown>('/internal/extract/metadata', { body: { text }, retries: 0, timeoutMs: 30000 });
+    return parseAiPayload(MetadataResultSchema, raw, 'metadata');
   },
 
   async embed(texts: string[], purpose: 'document' | 'query' = 'document'): Promise<EmbeddingResult> {
-    return aiRequest<EmbeddingResult>('/internal/embed', {
+    const raw = await aiRequest<unknown>('/internal/embed', {
       body: { texts, purpose },
       timeoutMs: 180000,
       retries: 1,
     });
+    return parseAiPayload(EmbeddingResultSchema, raw, 'embeddings');
   },
 
   async answer(payload: {
@@ -150,43 +296,49 @@ export const aiClient = {
     conversation: Array<{ role: 'user' | 'assistant'; content: string }>;
     mode: 'document' | 'multi' | 'library';
   }): Promise<AnswerResult> {
-    return aiRequest<AnswerResult>('/internal/rag/answer', { body: payload, timeoutMs: 180000 });
+    const raw = await aiRequest<unknown>('/internal/rag/answer', { body: payload, timeoutMs: 180000 });
+    return parseAiPayload(AnswerResultSchema, raw, 'answer');
   },
 
   async rewriteQuery(payload: {
     question: string;
     conversation: Array<{ role: 'user' | 'assistant'; content: string }>;
   }): Promise<{ rewrittenQuery: string }> {
-    return aiRequest<{ rewrittenQuery: string }>('/internal/rag/rewrite-query', {
+    const raw = await aiRequest<unknown>('/internal/rag/rewrite-query', {
       body: payload,
       retries: 0,
       timeoutMs: 15000,
     });
+    return parseAiPayload(RewriteQuerySchema, raw, 'query rewrite');
   },
 
   async summarize(documentTitle: string, chunks: EvidenceChunk[]): Promise<SummaryResult> {
-    return aiRequest<SummaryResult>('/internal/rag/summary', {
+    const raw = await aiRequest<unknown>('/internal/rag/summary', {
       body: { document_title: documentTitle, chunks },
       timeoutMs: 180000,
     });
+    return parseAiPayload(SummaryResultSchema, raw, 'summary');
   },
 
   async compare(
     documents: Array<{ id: string; title: string; chunks: EvidenceChunk[] }>,
     focus?: string,
   ): Promise<ComparisonResult> {
-    return aiRequest<ComparisonResult>('/internal/rag/compare', {
+    const raw = await aiRequest<unknown>('/internal/rag/compare', {
       body: { documents, focus },
       timeoutMs: 240000,
     });
+    return parseAiPayload(ComparisonResultSchema, raw, 'comparison');
   },
 
   async entities(chunks: EvidenceChunk[]): Promise<EntityResult> {
-    return aiRequest<EntityResult>('/internal/extract/entities', { body: { chunks }, timeoutMs: 180000 });
+    const raw = await aiRequest<unknown>('/internal/extract/entities', { body: { chunks }, timeoutMs: 180000 });
+    return parseAiPayload(EntityResultSchema, raw, 'entities');
   },
 
   async timeline(chunks: EvidenceChunk[]): Promise<TimelineResult> {
-    return aiRequest<TimelineResult>('/internal/extract/timeline', { body: { chunks }, timeoutMs: 180000 });
+    const raw = await aiRequest<unknown>('/internal/extract/timeline', { body: { chunks }, timeoutMs: 180000 });
+    return parseAiPayload(TimelineResultSchema, raw, 'timeline');
   },
 
   /**
@@ -271,7 +423,14 @@ export const aiClient = {
     },
     signal?: AbortSignal,
   ) {
-    yield* this.streamSse('/internal/rag/stream', payload, { signal });
+    for await (const ev of this.streamSse('/internal/rag/stream', payload, { signal })) {
+      if (ev.event === 'done') {
+        const parsed = parseAiPayload(AnswerResultSchema, ev.data, 'streamed answer');
+        yield { event: ev.event, data: parsed as unknown as Record<string, unknown> };
+      } else {
+        yield ev;
+      }
+    }
   },
 
   async *streamSummary(
@@ -279,11 +438,18 @@ export const aiClient = {
     chunks: EvidenceChunk[],
     signal?: AbortSignal,
   ) {
-    yield* this.streamSse(
+    for await (const ev of this.streamSse(
       '/internal/rag/summary/stream',
       { document_title: documentTitle, chunks },
       { timeoutMs: 180000, signal },
-    );
+    )) {
+      if (ev.event === 'done') {
+        const parsed = parseAiPayload(SummaryResultSchema, ev.data, 'streamed summary');
+        yield { event: ev.event, data: parsed as unknown as Record<string, unknown> };
+      } else {
+        yield ev;
+      }
+    }
   },
 
   async *streamCompare(
@@ -291,10 +457,17 @@ export const aiClient = {
     focus?: string,
     signal?: AbortSignal,
   ) {
-    yield* this.streamSse(
+    for await (const ev of this.streamSse(
       '/internal/rag/compare/stream',
       { documents, focus },
       { timeoutMs: 240000, signal },
-    );
+    )) {
+      if (ev.event === 'done') {
+        const parsed = parseAiPayload(ComparisonResultSchema, ev.data, 'streamed comparison');
+        yield { event: ev.event, data: parsed as unknown as Record<string, unknown> };
+      } else {
+        yield ev;
+      }
+    }
   },
 };

@@ -447,6 +447,9 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
     onSuccess: () => {
       notify.success('Summary generated from verified passages');
       void queryClient.invalidateQueries({ queryKey: ['document', doc.id] });
+      void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-cache', doc.id] });
+      void queryClient.invalidateQueries({ queryKey: ['analysis', 'summary-versions', doc.id] });
+      void queryClient.invalidateQueries({ queryKey: ['analysis', 'summaries'] });
     },
     onError: (err: Error) => notify.error(err),
   });
@@ -458,13 +461,25 @@ function OverviewTab({ doc, onOpenCitation }: { doc: DocumentDetail; onOpenCitat
     <div className="grid gap-4 lg:grid-cols-[1.7fr_1fr]">
       <div className="space-y-4">
         <Card>
-          <CardHeader className="flex-row items-center justify-between">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>Case summary</CardTitle>
-            <Button size="sm" variant="outline" onClick={() => generate.mutate()} loading={generate.isPending} disabled={!processed}>
-              {summary ? <RotateCcw /> : <Play />} {summary ? 'Regenerate' : 'Generate summary'}
-            </Button>
+            <div className="flex items-center gap-2">
+              {summary ? (
+                <Button size="sm" variant="ghost" asChild>
+                  <Link to={`/analysis/summary?documentId=${doc.id}`}>Version history</Link>
+                </Button>
+              ) : null}
+              <Button size="sm" variant="outline" onClick={() => generate.mutate()} loading={generate.isPending} disabled={!processed}>
+                {summary ? <RotateCcw /> : <Play />} {summary ? 'Regenerate' : 'Generate summary'}
+              </Button>
+            </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            {generate.isError ? (
+              <Alert variant="warning" title="Summary update failed">
+                {errorText(generate.error, 'Could not regenerate summary.')}
+              </Alert>
+            ) : null}
             {!processed ? (
               <EmptyState title="Available once ready" description="This judgment is still being prepared." />
             ) : !summary ? (

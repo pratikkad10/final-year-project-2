@@ -30,6 +30,10 @@ class ProviderRequestFailed(ServiceError):
     code = "PROVIDER_REQUEST_FAILED"
 
 
+class UnsupportedResponseFormat(ProviderRequestFailed):
+    code = "UNSUPPORTED_RESPONSE_FORMAT"
+
+
 class InvalidDocument(ServiceError):
     status_code = 422
     code = "INVALID_DOCUMENT"

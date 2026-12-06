@@ -18,6 +18,11 @@ from app.rag.prompts import (
     build_answer_prompt,
     build_rewrite_prompt,
 )
+from app.rag.structured_output import (
+    QueryRewriteOutputSchema,
+    complete_structured,
+    strip_reasoning_tags,
+)
 from app.retrieval.context import format_context, select_context
 
 INSUFFICIENT_PREFIX_RE = re.compile(
@@ -50,7 +55,7 @@ def finalize_answer_payload(
     model: str,
     usage: Usage,
 ) -> dict:
-    raw = (raw_text or "").strip()
+    raw = strip_reasoning_tags(raw_text or "", strip_unclosed=True).strip()
     is_refusal = bool(INSUFFICIENT_PREFIX_RE.match(raw))
     text = INSUFFICIENT_PREFIX_RE.sub("", raw).strip()
 
@@ -162,7 +167,42 @@ async def stream_answer_events(
     prefix_resolved = False
     prefix_buf = ""
     marker_buf = ""
+    think_buf = ""
+    in_think = False
     final_response = None
+
+    def filter_thinking_tokens(chunk_text: str, *, force: bool = False) -> str:
+        nonlocal think_buf, in_think
+        think_buf += chunk_text
+        output_parts: list[str] = []
+        while think_buf:
+            if in_think:
+                end_match = re.search(r"</(?:think|thinking|reasoning)>", think_buf, re.IGNORECASE)
+                if not end_match:
+                    if not force:
+                        think_buf = think_buf[-20:]
+                    else:
+                        think_buf = ""
+                    break
+                think_buf = think_buf[end_match.end() :]
+                in_think = False
+            else:
+                start_match = re.search(r"<(?:think|thinking|reasoning)\b[^>]*>", think_buf, re.IGNORECASE)
+                if start_match:
+                    output_parts.append(think_buf[: start_match.start()])
+                    think_buf = think_buf[start_match.end() :]
+                    in_think = True
+                    continue
+                if not force:
+                    lt_idx = think_buf.rfind("<")
+                    if lt_idx != -1 and len(think_buf) - lt_idx < 24:
+                        output_parts.append(think_buf[:lt_idx])
+                        think_buf = think_buf[lt_idx:]
+                        break
+                output_parts.append(think_buf)
+                think_buf = ""
+                break
+        return "".join(output_parts)
 
     def flush_preview(chunk_text: str, *, force: bool = False) -> str:
         nonlocal marker_buf
@@ -190,7 +230,9 @@ async def stream_answer_events(
         temperature=0.1,
     ):
         if item["type"] == "token":
-            piece = str(item["text"])
+            piece = filter_thinking_tokens(str(item["text"]))
+            if not piece:
+                continue
             if not prefix_resolved:
                 prefix_buf += piece
                 if len(prefix_buf.lstrip()) < 26 and "\n" not in prefix_buf:
@@ -206,6 +248,15 @@ async def stream_answer_events(
                     yield ("token", {"text": preview})
         elif item["type"] == "done":
             final_response = item["response"]
+
+    tail_visible = filter_thinking_tokens("", force=True)
+    if tail_visible:
+        if not prefix_resolved:
+            prefix_buf += tail_visible
+        else:
+            preview = flush_preview(tail_visible)
+            if preview:
+                yield ("token", {"text": preview})
 
     if not prefix_resolved and prefix_buf:
         cleaned_prefix = INSUFFICIENT_PREFIX_RE.sub("", prefix_buf)
@@ -245,14 +296,20 @@ async def rewrite_query(
         return clean_question
     try:
         llm = build_llm(settings)
-        response = await llm.complete(
-            REWRITE_QUERY_SYSTEM,
-            build_rewrite_prompt(clean_question, conversation),
-            max_tokens=120,
+        parsed, _ = await complete_structured(
+            llm,
+            system=REWRITE_QUERY_SYSTEM,
+            user=build_rewrite_prompt(clean_question, conversation),
+            schema_cls=QueryRewriteOutputSchema,
+            schema_name="query_rewrite",
+            description="Standalone search query rewritten from conversational follow-up context.",
+            wrapper_keys=("data", "result", "output"),
+            max_tokens=160,
             temperature=0.0,
+            context_label="query rewrite",
         )
-        rewritten = response.text.strip().splitlines()[0].strip(" \"'")
-        if 3 <= len(rewritten) <= 400:
+        rewritten = parsed.rewrittenQuery.strip()
+        if 2 <= len(rewritten) <= 400:
             return rewritten
     except Exception:  # noqa: BLE001 - query rewrite must never break retrieval
         pass

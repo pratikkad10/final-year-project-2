@@ -26,6 +26,9 @@ class MockLLM:
         max_tokens: int = 1600,
         temperature: float = 0.1,
         json_mode: bool = False,
+        response_format: dict | None = None,
+        tools: list[dict] | None = None,
+        tool_choice: object | None = None,
     ) -> LLMResponse:
         # The RAG layer uses deterministic extractive helpers when the mock
         # provider is active; this method documents the absence of generation.
