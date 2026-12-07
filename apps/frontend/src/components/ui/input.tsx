@@ -9,7 +9,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
       ref={ref}
       type={type}
       className={cn(
-        'flex h-9 w-full rounded-lg border border-input bg-card px-3 py-1 text-[13px] text-foreground shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors placeholder:text-muted-foreground/80 hover:border-muted-foreground/40 focus-visible:border-primary disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-60',
+        'flex h-9 w-full rounded-xl border border-input bg-card px-3.5 py-1 text-[13px] text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150 placeholder:text-subtle-foreground hover:border-muted-foreground/40 focus-visible:border-primary/70 disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-60',
         className,
       )}
       {...props}
@@ -23,7 +23,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
     <textarea
       ref={ref}
       className={cn(
-        'flex min-h-[88px] w-full rounded-lg border border-input bg-card px-3 py-2 text-[13px] leading-relaxed text-foreground shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors placeholder:text-muted-foreground/80 hover:border-muted-foreground/40 focus-visible:border-primary disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-60',
+        'flex min-h-[88px] w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-[13px] leading-relaxed text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150 placeholder:text-subtle-foreground hover:border-muted-foreground/40 focus-visible:border-primary/70 disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-60',
         className,
       )}
       {...props}
@@ -74,23 +74,29 @@ interface SearchFieldProps extends Omit<React.InputHTMLAttributes<HTMLInputEleme
   onClear?: () => void;
   shortcutHint?: string;
   containerClassName?: string;
+  pill?: boolean;
 }
 
-/** Standardized search field with leading icon, clear action, and optional shortcut hint. */
+/** Standardized search field with leading icon, clear action, and optional shortcut hint or pill shape. */
 export const SearchField = React.forwardRef<HTMLInputElement, SearchFieldProps>(
-  ({ value, onChange, onClear, shortcutHint, containerClassName, className, ...props }, ref) => {
+  ({ value, onChange, onClear, shortcutHint, containerClassName, className, pill = false, ...props }, ref) => {
     const handleClear = () => {
       onChange('');
       onClear?.();
     };
     return (
       <div className={cn('relative flex items-center', containerClassName)}>
-        <Search className="pointer-events-none absolute left-3 size-3.5 text-muted-foreground" aria-hidden />
+        <Search className="pointer-events-none absolute left-3.5 size-3.5 text-muted-foreground" aria-hidden />
         <Input
           ref={ref}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className={cn('pl-9', value || shortcutHint ? 'pr-9' : 'pr-3', className)}
+          className={cn(
+            'pl-9',
+            pill && 'rounded-full border-transparent bg-muted/70 shadow-none hover:border-border/80 focus-visible:border-border focus-visible:bg-card',
+            value || shortcutHint ? 'pr-9' : 'pr-3.5',
+            className,
+          )}
           {...props}
         />
         {value ? (
@@ -98,12 +104,12 @@ export const SearchField = React.forwardRef<HTMLInputElement, SearchFieldProps>(
             type="button"
             onClick={handleClear}
             aria-label="Clear search"
-            className="absolute right-2 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="absolute right-2 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <X className="size-3.5" />
           </button>
         ) : shortcutHint ? (
-          <kbd className="pointer-events-none absolute right-2.5 hidden rounded border border-border bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block">
+          <kbd className="pointer-events-none absolute right-2.5 hidden rounded-full border border-border bg-card/80 px-2 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block">
             {shortcutHint}
           </kbd>
         ) : null}

@@ -106,12 +106,12 @@ export function DocumentSelect({
           aria-label={ariaLabel}
           onClick={() => setOpen((prev) => !prev)}
           className={cn(
-            'flex h-10 w-full min-w-0 items-center justify-between gap-2.5 rounded-lg border bg-card px-3 text-left text-[13px] shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors hover:border-border/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            open ? 'border-primary ring-2 ring-primary/20' : 'border-input',
+            'flex h-10 w-full min-w-0 items-center justify-between gap-2.5 rounded-xl border bg-card px-3.5 text-left text-[13px] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-border/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            open ? 'border-foreground/50 ring-2 ring-ring/20' : 'border-input',
           )}
         >
           <span className="flex min-w-0 flex-1 items-center gap-2.5">
-            <FileText className={cn('size-4 shrink-0', displayTitle ? 'text-primary' : 'text-muted-foreground')} />
+            <FileText className={cn('size-4 shrink-0', displayTitle ? 'text-[var(--color-brand-sky)]' : 'text-muted-foreground')} />
             {displayTitle ? (
               <span className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="truncate font-medium text-foreground">{displayTitle}</span>
@@ -143,7 +143,7 @@ export function DocumentSelect({
             }}
             aria-label="Clear selected judgment"
             title="Clear selection"
-            className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-input bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-input bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <X className="size-4" />
           </button>
@@ -151,16 +151,16 @@ export function DocumentSelect({
       </div>
 
       {open ? (
-        <div className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-xl border border-border bg-card shadow-xl">
-          <div className="border-b border-border bg-muted/30 p-2">
+        <div className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_18px_40px_-12px_rgba(15,23,42,0.18)] dark:shadow-none">
+          <div className="border-b border-border/70 bg-muted/35 p-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 ref={searchInputRef}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Filter your judgments..."
-                className="h-8 pl-8 pr-8 text-[12.5px]"
+                className="h-8.5 rounded-full pl-8.5 pr-8 text-[12.5px]"
                 aria-label="Filter judgments dropdown"
               />
               {query ? (
@@ -222,7 +222,7 @@ export function DocumentSelect({
                     </span>
                     <span className="flex shrink-0 items-center gap-2 pt-0.5">
                       {doc.status !== 'PROCESSED' ? <StatusBadge status={doc.status} /> : null}
-                      {isSelected ? <Check className="size-4 text-primary" /> : null}
+                      {isSelected ? <Check className="size-4 text-[var(--color-brand-sky)]" /> : null}
                     </span>
                   </button>
                 );
@@ -284,19 +284,19 @@ export function DocumentPicker({
   return (
     <div className={cn('flex min-w-0 flex-col', className)}>
       <div className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Filter your judgments"
-          className="pl-8"
+          className="rounded-full pl-9"
           aria-label="Filter judgments"
         />
         {query ? (
           <button
             type="button"
             onClick={() => setQuery('')}
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             aria-label="Clear filter"
           >
             <X className="size-3.5" />
@@ -304,7 +304,7 @@ export function DocumentPicker({
         ) : null}
       </div>
 
-      <div className={cn('scrollbar-thin mt-2 overflow-y-auto rounded-lg border border-border bg-card', listMaxHeightClass)}>
+      <div className={cn('scrollbar-thin mt-2 overflow-y-auto rounded-2xl border border-border/80 bg-card', listMaxHeightClass)}>
         {isLoading ? (
           <div className="space-y-1 p-2">
             {[0, 1, 2].map((index) => (

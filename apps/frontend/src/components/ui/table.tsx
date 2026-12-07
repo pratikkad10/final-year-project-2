@@ -13,22 +13,22 @@ export function Table({ className, ...props }: React.TableHTMLAttributes<HTMLTab
 }
 
 export function TableHeader({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('border-b border-border bg-muted/40', className)} {...props} />;
+  return <thead className={cn('border-b border-border/75 bg-transparent', className)} {...props} />;
 }
 
 export function TableBody({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
-  return <tbody className={cn('divide-y divide-border/80', className)} {...props} />;
+  return <tbody className={cn('divide-y divide-border/65', className)} {...props} />;
 }
 
 export function TableRow({ className, ...props }: React.HTMLAttributes<HTMLTableRowElement>) {
-  return <tr className={cn('transition-colors hover:bg-muted/35', className)} {...props} />;
+  return <tr className={cn('transition-colors duration-150 hover:bg-muted/45', className)} {...props} />;
 }
 
 export function TableHead({ className, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) {
   return (
     <th
       className={cn(
-        'h-10 whitespace-nowrap px-4 text-left text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground',
+        'h-11 whitespace-nowrap px-4 text-left text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground',
         className,
       )}
       {...props}
@@ -37,7 +37,7 @@ export function TableHead({ className, ...props }: React.ThHTMLAttributes<HTMLTa
 }
 
 export function TableCell({ className, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn('px-4 py-3 align-middle', className)} {...props} />;
+  return <td className={cn('px-4 py-3.5 align-middle', className)} {...props} />;
 }
 
 function pageRange(current: number, totalPages: number): Array<number | 'ellipsis-left' | 'ellipsis-right'> {
@@ -66,16 +66,17 @@ export function PaginationBar({
   const pages = pageRange(pagination.page, totalPages);
 
   return (
-    <div className="flex flex-col gap-2 border-t border-border/80 px-4 py-3 text-[12px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 border-t border-border/70 px-5 py-3.5 text-[12px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
       <span className="tabular-nums">
         {label ? `${label}: ` : ''}
         {pagination.total.toLocaleString()} result{pagination.total === 1 ? '' : 's'} · Page {pagination.page} of{' '}
         {totalPages}
       </span>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
         <Button
           variant="outline"
           size="icon-sm"
+          className="rounded-full"
           onClick={() => onPageChange(pagination.page - 1)}
           disabled={!pagination.hasPrev}
           aria-label="Previous page"
@@ -96,7 +97,7 @@ export function PaginationBar({
                   onClick={() => onPageChange(entry)}
                   aria-current={entry === pagination.page ? 'page' : undefined}
                   className={cn(
-                    'flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-[12px] font-medium tabular-nums transition-colors',
+                    'flex h-8 min-w-8 items-center justify-center rounded-full px-2.5 text-[12px] font-medium tabular-nums transition-colors',
                     entry === pagination.page
                       ? 'bg-primary text-primary-foreground'
                       : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -111,6 +112,7 @@ export function PaginationBar({
         <Button
           variant="outline"
           size="icon-sm"
+          className="rounded-full"
           onClick={() => onPageChange(pagination.page + 1)}
           disabled={!pagination.hasNext}
           aria-label="Next page"

@@ -169,7 +169,7 @@ export function CollectionsPage() {
         description="Group judgments by matter, statute, or legal doctrine. Collections are private to your account."
         breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Collections' }]}
         actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Button size="pill-sm" onClick={() => setCreateOpen(true)}>
             <FolderPlus /> New collection
           </Button>
         }
@@ -178,6 +178,7 @@ export function CollectionsPage() {
       {(data?.items.length ?? 0) > 0 ? (
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <SearchField
+            pill
             value={search}
             onChange={setSearch}
             placeholder="Filter collections by name or description..."
@@ -242,20 +243,20 @@ export function CollectionsPage() {
           {filteredCollections.map((collection) => (
             <Card
               key={collection.id}
-              className="group flex flex-col justify-between transition-all duration-150 hover:border-primary/35 hover:shadow-[0_4px_12px_-4px_rgba(23,32,51,0.08)]"
+              className="group flex flex-col justify-between transition-all duration-150 hover:-translate-y-0.5 hover:border-border hover:shadow-[0_14px_30px_-16px_rgba(15,23,42,0.14)]"
             >
-              <div className="p-5 pb-4">
+              <div className="p-6 pb-4">
                 <div className="flex items-start justify-between gap-3">
                   <button
                     type="button"
                     onClick={() => openCollectionDrawer(collection)}
                     className="flex min-w-0 flex-1 items-start gap-3 text-left"
                   >
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
                       <Folder className="size-4" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <h3 className="truncate text-[14.5px] font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
+                      <h3 className="truncate text-[14.5px] font-semibold tracking-tight text-foreground transition-colors group-hover:text-[var(--color-link)]">
                         {collection.name}
                       </h3>
                       <p className="mt-0.5 text-[11.5px] text-muted-foreground">
@@ -303,7 +304,7 @@ export function CollectionsPage() {
                 </p>
               </div>
 
-              <div className="flex items-center justify-between gap-2 border-t border-border/70 px-5 py-3">
+              <div className="flex items-center justify-between gap-2 border-t border-border/65 px-6 py-3.5">
                 <Badge variant="default" className="gap-1.5 font-medium">
                   <FileText className="size-3" />
                   {quantity(collection.documentCount, 'judgment')}
@@ -311,16 +312,16 @@ export function CollectionsPage() {
                 <div className="flex items-center gap-1">
                   <Button
                     variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-[12px] text-muted-foreground hover:text-foreground"
+                    size="pill-sm"
+                    className="h-7 px-2.5 text-[12px] text-muted-foreground hover:text-foreground"
                     onClick={() => openEditModal(collection)}
                   >
                     Edit
                   </Button>
                   <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 gap-1 px-2.5 text-[12px] text-foreground hover:bg-accent hover:text-accent-foreground"
+                    variant="secondary"
+                    size="pill-sm"
+                    className="h-7 gap-1 px-3 text-[12px]"
                     onClick={() => openCollectionDrawer(collection)}
                   >
                     Open <ArrowRight className="size-3.5" />
@@ -426,7 +427,7 @@ export function CollectionsPage() {
                       <Link
                         to={`/judgments/${doc.id}`}
                         title={doc.title}
-                        className="block truncate text-[13px] font-medium text-foreground hover:text-primary hover:underline"
+                        className="block truncate text-[13px] font-medium text-foreground hover:text-[var(--color-link)] hover:underline"
                       >
                         {doc.title}
                       </Link>

@@ -22,7 +22,6 @@ import { downloadBlob, formatDate, relativeTime, titleCase, truncate } from '@/l
 import type { DocumentStatus, ResearchNote, SavedCitation } from '@/types/api';
 import {
   Alert,
-  Badge,
   Button,
   Card,
   CardHeader,
@@ -243,18 +242,18 @@ export function ProjectDetailPage() {
         description={project.question ?? project.description ?? undefined}
         breadcrumbs={[{ label: 'Research Workspace', href: '/workspace/projects' }, { label: project.name }]}
         meta={
-          <Badge variant={project.status === 'COMPLETED' ? 'success' : project.status === 'ACTIVE' ? 'primary' : 'default'} dot>
-            {titleCase(project.status)}
-          </Badge>
+          project.status !== 'ACTIVE' ? (
+            <span className="text-[12px] font-medium text-muted-foreground">{titleCase(project.status)}</span>
+          ) : undefined
         }
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => navigate('/workspace/projects')}>
+            <Button variant="outline" size="pill-sm" onClick={() => navigate('/workspace/projects')}>
               <ArrowLeft /> Projects
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" loading={Boolean(exporting)}>
+                <Button variant="outline" size="pill-sm" loading={Boolean(exporting)}>
                   <Download /> Export report
                 </Button>
               </DropdownMenuTrigger>
@@ -273,7 +272,7 @@ export function ProjectDetailPage() {
             </DropdownMenu>
             <Button
               variant="outline"
-              size="sm"
+              size="pill-sm"
               onClick={() => {
                 setForm({
                   name: project.name,
@@ -286,7 +285,7 @@ export function ProjectDetailPage() {
             >
               <Pencil /> Edit
             </Button>
-            <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteOpen(true)}>
+            <Button variant="ghost" size="pill-sm" className="text-destructive" onClick={() => setDeleteOpen(true)}>
               <Trash2 /> Delete
             </Button>
           </>
@@ -311,7 +310,7 @@ export function ProjectDetailPage() {
           <Card className="overflow-hidden">
             <CardHeader className="flex-row items-center justify-between">
               <CardTitle>Supporting judgments</CardTitle>
-              <Button variant="outline" size="sm" onClick={() => setAddDocsOpen(true)}>
+              <Button variant="outline" size="pill-sm" onClick={() => setAddDocsOpen(true)}>
                 <Plus /> Add judgments
               </Button>
             </CardHeader>
@@ -345,7 +344,7 @@ export function ProjectDetailPage() {
                         <Link
                           to={`/judgments/${doc.id}`}
                           title={doc.title}
-                          className="block truncate font-medium text-foreground hover:text-primary hover:underline"
+                          className="block truncate font-medium text-foreground hover:text-[var(--color-link)] hover:underline"
                         >
                           {doc.title}
                         </Link>
@@ -386,7 +385,7 @@ export function ProjectDetailPage() {
           <Card>
             <CardHeader className="flex-row items-center justify-between">
               <CardTitle>Verified citations</CardTitle>
-              <Button variant="outline" size="sm" asChild>
+              <Button variant="outline" size="pill-sm" asChild>
                 <Link to="/search">Find more passages</Link>
               </Button>
             </CardHeader>
@@ -398,16 +397,16 @@ export function ProjectDetailPage() {
                 />
               </div>
             ) : (
-              <div className="divide-y divide-border/80">
+              <div className="divide-y divide-border/70">
                 {project.citations.map((citation) => (
-                  <div key={citation.id} className="p-4 sm:p-5">
+                  <div key={citation.id} className="p-5 sm:p-6">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => openCitation(navigate, { ...citation, verified: true })}
                         className="min-w-0 text-left"
                       >
-                        <p className="truncate text-[13.5px] font-semibold text-foreground hover:text-primary">
+                        <p className="truncate text-[13.5px] font-semibold text-foreground hover:text-[var(--color-link)]">
                           {citation.documentTitle}
                         </p>
                         <p className="mt-0.5 text-[11.5px] text-muted-foreground">
@@ -434,7 +433,7 @@ export function ProjectDetailPage() {
                         </Button>
                       </div>
                     </div>
-                    <p className="mt-2.5 line-clamp-4 border-l-2 border-primary/35 pl-3 text-[12.5px] leading-relaxed text-muted-foreground">
+                    <p className="mt-2.5 line-clamp-4 border-l-2 border-[var(--color-brand-sky)]/50 pl-3 text-[12.5px] leading-relaxed text-muted-foreground">
                       {citation.excerpt}
                     </p>
                     {citation.note ? (
@@ -453,7 +452,7 @@ export function ProjectDetailPage() {
               <CardTitle>Research notes</CardTitle>
               <Button
                 variant="outline"
-                size="sm"
+                size="pill-sm"
                 onClick={() => {
                   setEditingNote(null);
                   setNoteForm({ title: '', content: '' });
@@ -471,9 +470,9 @@ export function ProjectDetailPage() {
                 />
               </div>
             ) : (
-              <div className="grid gap-3 p-4 md:grid-cols-2">
+              <div className="grid gap-3.5 p-5 md:grid-cols-2">
                 {project.notes.map((note) => (
-                  <div key={note.id} className="rounded-xl border border-border bg-background/45 p-4">
+                  <div key={note.id} className="rounded-2xl border border-border/75 bg-muted/35 p-4.5">
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-[13.5px] font-semibold text-foreground">{note.title}</p>
                       <div className="flex shrink-0 items-center gap-0.5">

@@ -214,12 +214,12 @@ export function JudgmentsPage() {
         }
         actions={
           <>
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="pill-sm" asChild>
               <Link to="/judgments/collections">
                 <Archive /> Collections
               </Link>
             </Button>
-            <Button size="sm" asChild>
+            <Button size="pill-sm" asChild>
               <Link to="/judgments/upload">
                 <Plus /> Upload judgment
               </Link>
@@ -229,7 +229,7 @@ export function JudgmentsPage() {
       />
 
       <Card className="overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-border/80 p-4">
+        <div className="flex flex-col gap-3 border-b border-border/65 p-5">
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
             <form
               onSubmit={(event) => {
@@ -239,6 +239,7 @@ export function JudgmentsPage() {
               className="flex-1"
             >
               <SearchField
+                pill
                 value={searchDraft}
                 onChange={setSearchDraft}
                 onClear={() => {
@@ -342,7 +343,7 @@ export function JudgmentsPage() {
                       setSearchDraft('');
                       update({ query: null });
                     }}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-foreground hover:bg-muted"
                   >
                     Query: “{query}” <X className="size-3" />
                   </button>
@@ -351,7 +352,7 @@ export function JudgmentsPage() {
                   <button
                     type="button"
                     onClick={() => update({ court: null })}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-foreground hover:bg-muted"
                   >
                     Court: {court} <X className="size-3" />
                   </button>
@@ -360,7 +361,7 @@ export function JudgmentsPage() {
                   <button
                     type="button"
                     onClick={() => update({ status: null })}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-foreground hover:bg-muted"
                   >
                     Status: {STATUS_OPTIONS.find((item) => item.value === status)?.label ?? status} <X className="size-3" />
                   </button>
@@ -369,7 +370,7 @@ export function JudgmentsPage() {
                   <button
                     type="button"
                     onClick={() => update({ tagId: null })}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-foreground hover:bg-muted"
                   >
                     Tag: {activeTag?.name ?? 'Selected'} <X className="size-3" />
                   </button>
@@ -378,13 +379,13 @@ export function JudgmentsPage() {
                   <button
                     type="button"
                     onClick={() => update({ collectionId: null })}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-accent px-2 py-0.5 text-accent-foreground hover:bg-accent/80"
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-accent px-2.5 py-0.5 text-accent-foreground hover:bg-accent/80"
                   >
                     Collection: {activeCollection?.name ?? 'Selected'} <X className="size-3" />
                   </button>
                 ) : null}
               </div>
-              <button type="button" className="font-medium text-primary hover:underline" onClick={clearAllFilters}>
+              <button type="button" className="font-medium text-[var(--color-link)] hover:underline" onClick={clearAllFilters}>
                 Clear all
               </button>
             </div>
@@ -392,13 +393,13 @@ export function JudgmentsPage() {
         </div>
 
         {selectedIds.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-accent/55 px-4 py-2.5 text-[12.5px]">
+          <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/80 bg-muted/65 px-4 py-2.5 text-[12.5px]">
             <span className="font-semibold text-foreground">
               {quantity(selectedIds.length, 'judgment')} selected
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                size="sm"
+                size="pill-sm"
                 disabled={selectedIds.length < 2 || selectedIds.length > 10}
                 onClick={() =>
                   navigate(`/analysis/compare?mode=manual&documentIds=${encodeURIComponent(selectedIds.join(','))}`)
@@ -407,7 +408,7 @@ export function JudgmentsPage() {
                 <Columns3 /> Compare side by side
               </Button>
               <Button
-                size="sm"
+                size="pill-sm"
                 variant="outline"
                 disabled={selectedIds.length < 2 || selectedIds.length > 4}
                 onClick={() =>
@@ -417,11 +418,11 @@ export function JudgmentsPage() {
                 <GitCompareArrows /> Detailed comparison
               </Button>
               {collections.length > 0 ? (
-                <Button size="sm" variant="outline" onClick={() => setCollectionDialogOpen(true)}>
+                <Button size="pill-sm" variant="outline" onClick={() => setCollectionDialogOpen(true)}>
                   <FolderPlus /> Add to collection
                 </Button>
               ) : null}
-              <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>
+              <Button size="pill-sm" variant="ghost" onClick={() => setSelectedIds([])}>
                 Clear
               </Button>
             </div>
@@ -526,7 +527,7 @@ export function JudgmentsPage() {
                       </TableCell>
                       <TableCell className="max-w-[380px]">
                         <div className="flex items-start gap-3">
-                          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/70 text-muted-foreground">
+                          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted/75 text-muted-foreground">
                             <FileText className="size-4" />
                           </span>
                           <div className="min-w-0">

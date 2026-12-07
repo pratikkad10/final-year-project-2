@@ -53,43 +53,45 @@ export function AppLayout() {
   return (
     <TooltipProvider>
       <div className="min-h-screen overflow-x-clip bg-background">
-      <aside
-        className={cn(
-          'fixed inset-y-0 left-0 z-30 hidden border-r border-border/80 bg-card transition-[width] duration-200 lg:block',
-          collapsed ? 'w-[68px]' : 'w-[248px]',
-        )}
-      >
-        <Sidebar collapsed={collapsed} unreadNotifications={unreadCount} />
-      </aside>
+        <aside
+          className={cn(
+            'fixed top-4 bottom-4 left-4 z-30 hidden transition-[width] duration-200 lg:block',
+            collapsed ? 'w-[72px]' : 'w-[244px]',
+          )}
+        >
+          <Sidebar collapsed={collapsed} unreadNotifications={unreadCount} />
+        </aside>
 
-      <Drawer open={mobileOpen} onOpenChange={setMobileOpen}>
-        <DrawerContent side="left" className="w-[268px] max-w-[82vw] p-0">
-          <Sidebar unreadNotifications={unreadCount} onNavigate={() => setMobileOpen(false)} />
-        </DrawerContent>
-      </Drawer>
+        <Drawer open={mobileOpen} onOpenChange={setMobileOpen}>
+          <DrawerContent side="left" className="w-[268px] max-w-[82vw] p-0">
+            <Sidebar unreadNotifications={unreadCount} onNavigate={() => setMobileOpen(false)} />
+          </DrawerContent>
+        </Drawer>
 
-      <div className={cn('min-w-0 transition-[padding] duration-200', collapsed ? 'lg:pl-[68px]' : 'lg:pl-[248px]')}>
-        <Topbar
-          collapsed={collapsed}
-          onToggleCollapse={toggleCollapse}
-          onOpenMobile={() => setMobileOpen(true)}
-          unreadCount={unreadCount}
-        />
+        <div className={cn('min-w-0 transition-[padding] duration-200', collapsed ? 'lg:pl-[96px]' : 'lg:pl-[268px]')}>
+          <Topbar
+            collapsed={collapsed}
+            onToggleCollapse={toggleCollapse}
+            onOpenMobile={() => setMobileOpen(true)}
+            unreadCount={unreadCount}
+          />
 
-        {user && !user.emailVerified ? (
-          <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[12px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-100 lg:px-8">
-            <AlertCircle className="size-4 shrink-0" />
-            <span>Your email address is not verified yet.</span>
-            <Link to="/settings" className="font-medium underline underline-offset-2">
-              Resend verification email
-            </Link>
-          </div>
-        ) : null}
+          {user && !user.emailVerified ? (
+            <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/90 px-4 py-2.5 text-[12.5px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-100 lg:mx-7 lg:mt-4">
+              <AlertCircle className="size-4 shrink-0" />
+              <span>Your email address is not verified yet.</span>
+              <Link to="/settings" className="font-medium underline underline-offset-2">
+                Resend verification email
+              </Link>
+            </div>
+          ) : null}
 
-        <main className="mx-auto w-full min-w-0 max-w-[1440px] px-4 py-5 lg:px-8 lg:py-7">
-          <Outlet />
-        </main>
-      </div>
+          <main className="mx-auto w-full min-w-0 max-w-[1440px] px-4 py-5 lg:px-7 lg:py-6">
+            <div key={location.pathname} className="ui-enter">
+              <Outlet />
+            </div>
+          </main>
+        </div>
       </div>
     </TooltipProvider>
   );

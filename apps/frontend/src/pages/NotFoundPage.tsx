@@ -12,10 +12,10 @@ export function NotFoundPage() {
           icon={<Compass className="size-5" />}
           action={
             <div className="flex gap-2">
-              <Button asChild>
+              <Button size="pill" asChild>
                 <Link to="/">Go to dashboard</Link>
               </Button>
-              <Button variant="outline" asChild>
+              <Button variant="outline" size="pill" asChild>
                 <Link to="/judgments">Judgment library</Link>
               </Button>
             </div>

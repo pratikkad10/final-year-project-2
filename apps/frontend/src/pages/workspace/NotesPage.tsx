@@ -123,7 +123,7 @@ export function NotesPage() {
           ) : null
         }
         actions={
-          <Button size="sm" onClick={() => openEditor()}>
+          <Button size="pill-sm" onClick={() => openEditor()}>
             <Plus /> New note
           </Button>
         }
@@ -132,6 +132,7 @@ export function NotesPage() {
       {(data?.items.length ?? 0) > 0 ? (
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <SearchField
+            pill
             value={search}
             onChange={setSearch}
             placeholder="Search notes by title, content, or project..."
@@ -194,7 +195,7 @@ export function NotesPage() {
           {filteredNotes.map((note) => (
             <Card
               key={note.id}
-              className="flex flex-col justify-between transition-all hover:border-primary/35 hover:shadow-[0_4px_12px_-4px_rgba(23,32,51,0.08)]"
+              className="flex flex-col justify-between transition-all hover:-translate-y-0.5 hover:border-border hover:shadow-[0_14px_30px_-16px_rgba(15,23,42,0.14)]"
             >
               <div>
                 <CardHeader className="flex-row items-start justify-between gap-2 pb-3">
@@ -202,7 +203,7 @@ export function NotesPage() {
                     <button
                       type="button"
                       onClick={() => openEditor(note)}
-                      className="block w-full truncate text-left text-[14px] font-semibold text-foreground hover:text-primary"
+                      className="block w-full truncate text-left text-[14px] font-semibold text-foreground hover:text-[var(--color-link)]"
                     >
                       {note.title}
                     </button>
@@ -232,9 +233,9 @@ export function NotesPage() {
                   </p>
                 </CardContent>
               </div>
-              <div className="flex items-center justify-between gap-2 border-t border-border/70 px-5 py-2.5 text-[11.5px]">
+              <div className="flex items-center justify-between gap-2 border-t border-border/65 px-6 py-3 text-[11.5px]">
                 {note.project ? (
-                  <Link to={`/workspace/projects/${note.project.id}`} className="truncate font-medium text-primary hover:underline">
+                  <Link to={`/workspace/projects/${note.project.id}`} className="truncate font-medium text-[var(--color-link)] hover:underline">
                     {note.project.name}
                   </Link>
                 ) : (

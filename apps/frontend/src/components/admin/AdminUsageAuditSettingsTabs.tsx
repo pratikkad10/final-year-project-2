@@ -32,7 +32,7 @@ function AdminUsageTooltip({
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-border bg-card px-3 py-2 text-[12px] shadow-md">
+    <div className="rounded-2xl border border-border/80 bg-card px-3.5 py-2.5 text-[12px] shadow-md">
       <p className="font-medium text-foreground">{label}</p>
       <p className="mt-0.5 text-muted-foreground tabular-nums">{payload[0]?.value ?? 0} requests</p>
     </div>
@@ -83,15 +83,15 @@ export function AdminUsageTab({ usage, isLoading, usageDays, onUsageDaysChange }
                 <AreaChart data={usage?.daily}>
                   <defs>
                     <linearGradient id="adminActivity" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--color-primary)" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="var(--color-primary)" stopOpacity={0} />
+                      <stop offset="5%" stopColor="var(--color-brand-sky)" stopOpacity={0.32} />
+                      <stop offset="95%" stopColor="var(--color-brand-sky)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
                   <XAxis dataKey="day" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} stroke="var(--color-muted-foreground)" />
                   <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} stroke="var(--color-muted-foreground)" />
                   <ChartTooltip content={<AdminUsageTooltip />} />
-                  <Area type="monotone" dataKey="calls" stroke="var(--color-primary)" fill="url(#adminActivity)" strokeWidth={2} />
+                  <Area type="monotone" dataKey="calls" stroke="var(--color-brand-sky)" fill="url(#adminActivity)" strokeWidth={2.2} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -165,6 +165,7 @@ export function AdminAuditTab({ data, isLoading, auditQuery, onAuditQueryChange,
     <div className="space-y-4">
       <div className="max-w-sm">
         <SearchField
+          pill
           value={auditQuery}
           onChange={onAuditQueryChange}
           onClear={() => onAuditQueryChange('')}
@@ -263,7 +264,7 @@ function AdminSettingEditor({ setting }: { setting: SettingRow }) {
         <Textarea rows={4} className="mt-2.5 font-mono text-[11.5px]" value={draft} onChange={(event) => setDraft(event.target.value)} />
         <div className="mt-2.5 flex justify-end">
           <Button
-            size="sm"
+            size="pill-sm"
             variant="outline"
             onClick={() => {
               try {

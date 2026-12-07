@@ -47,12 +47,12 @@ export function SearchAnswerPanel({
   if (answerState.status === 'idle') {
     return (
       <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
           <div className="flex items-center gap-2.5 text-[13px] text-muted-foreground">
-            <BookOpen className="size-4 shrink-0 text-primary" />
+            <BookOpen className="size-4 shrink-0 text-[var(--color-brand-sky)]" />
             <span>Synthesise a grounded answer with page-verified citations from these matching passages?</span>
           </div>
-          <Button size="sm" variant="outline" onClick={onRunAnswer}>
+          <Button size="pill-sm" variant="outline" onClick={onRunAnswer}>
             <Scale /> Summarise answer
           </Button>
         </CardContent>
@@ -61,35 +61,31 @@ export function SearchAnswerPanel({
   }
 
   return (
-    <Card className="border-primary/20 shadow-[0_2px_10px_-4px_rgba(30,58,138,0.1)]">
-      <CardContent className="p-5">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-border/80 pb-3">
+    <Card className="border-border/85">
+      <CardContent className="p-6">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-              <Scale className="size-3.5" />
+            <span className="flex size-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
+              <Scale className="size-4" />
             </span>
             <span className="text-[14px] font-semibold tracking-tight text-foreground">Research Answer</span>
             {answerState.status === 'streaming' ? (
               <Badge variant="primary" dot>
                 Preparing answer...
               </Badge>
-            ) : !answerState.insufficientEvidence && answerState.evidenceQuality ? (
-              <Badge variant={answerState.evidenceQuality === 'strong' ? 'success' : 'primary'} dot>
-                {answerState.evidenceQuality === 'strong'
-                  ? 'Strong evidence'
-                  : answerState.evidenceQuality === 'moderate'
-                    ? 'Grounded answer'
-                    : 'Limited evidence'}
+            ) : !answerState.insufficientEvidence && answerState.evidenceQuality === 'limited' ? (
+              <Badge variant="warning" dot>
+                Limited evidence
               </Badge>
             ) : null}
           </div>
           <div className="flex items-center gap-2">
             {answerState.status === 'streaming' ? (
-              <Button size="sm" variant="outline" onClick={onStopAnswer}>
+              <Button size="pill-sm" variant="outline" onClick={onStopAnswer}>
                 <Square /> Stop
               </Button>
             ) : answerState.status === 'complete' && !answerState.insufficientEvidence && answerState.content ? (
-              <Button size="sm" variant="outline" loading={promoting} onClick={onPromoteToChat}>
+              <Button size="pill-sm" variant="outline" loading={promoting} onClick={onPromoteToChat}>
                 <MessageSquare /> Continue in Assistant
               </Button>
             ) : null}

@@ -76,20 +76,20 @@ function entityCategoryLabel(type: string) {
 function entityCategoryIcon(type: string) {
   switch (type) {
     case 'COURT':
-      return <Landmark className="size-3.5 text-primary" />;
+      return <Landmark className="size-3.5 text-[var(--color-brand-sky)]" />;
     case 'JUDGE':
     case 'PARTY':
     case 'OTHER':
-      return <Users className="size-3.5 text-primary" />;
+      return <Users className="size-3.5 text-[var(--color-brand-sky)]" />;
     case 'ACT':
     case 'STATUTE':
     case 'SECTION':
     case 'LEGAL_PROVISION':
-      return <BookOpen className="size-3.5 text-primary" />;
+      return <BookOpen className="size-3.5 text-[var(--color-brand-sky)]" />;
     case 'DATE':
-      return <Calendar className="size-3.5 text-primary" />;
+      return <Calendar className="size-3.5 text-[var(--color-brand-sky)]" />;
     default:
-      return <Scale className="size-3.5 text-primary" />;
+      return <Scale className="size-3.5 text-[var(--color-brand-sky)]" />;
   }
 }
 
@@ -228,11 +228,12 @@ export function EntitiesPage() {
               <CardContent className="space-y-3 p-4">
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <SearchField
+                    pill
                     value={entityFilter}
                     onChange={setEntityFilter}
                     placeholder="Filter entities by name, act, or section..."
                     containerClassName="min-w-0 flex-1 sm:max-w-sm"
-                    className="h-8.5 text-[12.5px]"
+                    className="h-9 text-[12.5px]"
                     aria-label="Filter extracted entities"
                   />
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -244,7 +245,7 @@ export function EntitiesPage() {
                           : 'Preparing entities'}
                     </span>
                     <Button
-                      size="sm"
+                      size="pill-sm"
                       variant="outline"
                       onClick={() => extractEntities.mutate()}
                       loading={extractEntities.isPending}
@@ -260,10 +261,10 @@ export function EntitiesPage() {
                       type="button"
                       onClick={() => setSelectedCategory('ALL')}
                       className={cn(
-                        'rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors',
+                        'rounded-full border px-3 py-1 text-[11.5px] font-medium transition-colors',
                         selectedCategory === 'ALL'
-                          ? 'border-primary/30 bg-accent text-accent-foreground'
-                          : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground',
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border/80 bg-muted/45 text-muted-foreground hover:bg-muted hover:text-foreground',
                       )}
                     >
                       All ({totalEntities})
@@ -274,10 +275,10 @@ export function EntitiesPage() {
                         type="button"
                         onClick={() => setSelectedCategory(type)}
                         className={cn(
-                          'rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors',
+                          'rounded-full border px-3 py-1 text-[11.5px] font-medium transition-colors',
                           selectedCategory === type
-                            ? 'border-primary/30 bg-accent text-accent-foreground'
-                            : 'border-border bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground',
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-border/80 bg-muted/45 text-muted-foreground hover:bg-muted hover:text-foreground',
                         )}
                       >
                         {entityCategoryLabel(type)} ({rows.length})
@@ -308,9 +309,9 @@ export function EntitiesPage() {
               <div className="grid gap-4 md:grid-cols-2">
                 {filteredGroups.map(([type, rows]) => (
                   <Card key={type} className="overflow-hidden">
-                    <CardHeader className="flex-row items-center justify-between gap-2 bg-muted/25 py-3">
+                    <CardHeader className="flex-row items-center justify-between gap-2 bg-muted/35 py-3.5">
                       <div className="flex items-center gap-2">
-                        <span className="flex size-7 items-center justify-center rounded-lg bg-accent">
+                        <span className="flex size-8 items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-950/60">
                           {entityCategoryIcon(type)}
                         </span>
                         <CardTitle>{entityCategoryLabel(type)}</CardTitle>
@@ -318,11 +319,11 @@ export function EntitiesPage() {
                       <Badge variant="outline">{rows.length}</Badge>
                     </CardHeader>
                     <CardContent className="p-0">
-                      <ul className="divide-y divide-border/80">
+                      <ul className="divide-y divide-border/70">
                         {rows.map((entity, index) => (
                           <li
                             key={entity.id ?? `${type}-${entity.value}-${entity.pageNumber ?? index}`}
-                            className="flex items-start justify-between gap-3 px-4 py-3"
+                            className="flex items-start justify-between gap-3 px-5 py-3"
                           >
                             <div className="min-w-0 flex-1">
                               <p className="break-words text-[13px] font-medium leading-snug text-foreground">
@@ -335,7 +336,7 @@ export function EntitiesPage() {
                             {entity.pageNumber ? (
                               <Button
                                 variant="outline"
-                                size="sm"
+                                size="pill-sm"
                                 className="h-7 shrink-0 gap-1 px-2.5 text-[11.5px] text-muted-foreground hover:text-foreground"
                                 aria-label={`Open page ${entity.pageNumber}`}
                                 onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${entity.pageNumber}`)}
@@ -361,7 +362,7 @@ export function EntitiesPage() {
                   {quantity(totalPrecedents, 'case reference')} extracted from this judgment
                 </p>
                 <Button
-                  size="sm"
+                  size="pill-sm"
                   variant="outline"
                   onClick={() => extractPrecedents.mutate()}
                   loading={extractPrecedents.isPending}
@@ -385,7 +386,7 @@ export function EntitiesPage() {
               <>
                 <div className="grid gap-4 md:grid-cols-2">
                   {precedentsQuery.data?.relationships.map((item) => (
-                    <Card key={item.id} className="flex flex-col justify-between gap-3 p-4">
+                    <Card key={item.id} className="flex flex-col justify-between gap-3 p-5">
                       <div className="space-y-2.5">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <p className="min-w-0 flex-1 break-words text-[13.5px] font-semibold leading-snug text-foreground">
@@ -399,10 +400,10 @@ export function EntitiesPage() {
                           </div>
                         </div>
                         {item.linkedDocumentTitle ? (
-                          <p className="text-[12px] font-medium text-primary">Matched judgment: {item.linkedDocumentTitle}</p>
+                          <p className="text-[12px] font-medium text-[var(--color-link)]">Matched judgment: {item.linkedDocumentTitle}</p>
                         ) : null}
                         {item.evidenceExcerpt ? (
-                          <p className="line-clamp-4 rounded-r border-l-2 border-primary/35 bg-muted/30 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
+                          <p className="line-clamp-4 rounded-r-xl border-l-2 border-[var(--color-brand-sky)]/50 bg-muted/35 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
                             {item.evidenceExcerpt}
                           </p>
                         ) : null}
@@ -411,7 +412,7 @@ export function EntitiesPage() {
                         {item.pageNumber ? (
                           <Button
                             variant="outline"
-                            size="sm"
+                            size="pill-sm"
                             className="h-7 gap-1 px-2.5 text-[11.5px]"
                             onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${item.pageNumber}`)}
                           >
@@ -421,7 +422,7 @@ export function EntitiesPage() {
                           <span className="text-[11.5px] text-muted-foreground">Page n/a</span>
                         )}
                         {item.linkedDocumentId ? (
-                          <Button variant="outline" size="sm" className="h-7 px-2.5 text-[11.5px]" asChild>
+                          <Button variant="outline" size="pill-sm" className="h-7 px-2.5 text-[11.5px]" asChild>
                             <Link to={`/judgments/${item.linkedDocumentId}`}>Open judgment</Link>
                           </Button>
                         ) : null}

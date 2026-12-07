@@ -34,7 +34,7 @@ export function JudgmentSelectBar({
 }) {
   return (
     <Card className="mb-5">
-      <CardContent className="space-y-3 p-4 sm:p-5">
+      <CardContent className="space-y-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
@@ -43,7 +43,7 @@ export function JudgmentSelectBar({
             <p className="mt-0.5 text-[12px] text-muted-foreground">{hint}</p>
           </div>
           {documentId ? (
-            <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px]" asChild>
+            <Button variant="ghost" size="pill-sm" className="h-7 px-2.5 text-[12px]" asChild>
               <Link to={`/judgments/${documentId}?tab=document`}>
                 Open PDF <ExternalLink className="size-3" />
               </Link>

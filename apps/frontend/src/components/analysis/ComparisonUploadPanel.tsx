@@ -139,16 +139,16 @@ export function ComparisonUploadPanel({
           if (!disabled && !upload.isPending) handleFiles(event.dataTransfer.files);
         }}
         className={cn(
-          'w-full min-w-0 rounded-xl border border-dashed px-3 py-3 text-center transition-colors',
-          dragging ? 'border-primary bg-primary/[0.04]' : 'border-border bg-muted/20 hover:bg-muted/35',
+          'w-full min-w-0 rounded-2xl border border-dashed px-3.5 py-3.5 text-center transition-colors',
+          dragging ? 'border-primary bg-muted/65' : 'border-border bg-muted/30 hover:bg-muted/45',
         )}
       >
         <div className="flex w-full min-w-0 flex-col items-center gap-1.5">
           <Button
             type="button"
             variant="outline"
-            size="sm"
-            className="w-full min-w-0 px-2.5 text-[12.5px]"
+            size="pill-sm"
+            className="w-full min-w-0 px-3 text-[12.5px]"
             disabled={disabled || upload.isPending}
             loading={upload.isPending}
             onClick={() => inputRef.current?.click()}
@@ -176,19 +176,19 @@ export function ComparisonUploadPanel({
 
       {documents.length > 4 || query.trim().length > 0 ? (
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter comparison uploads"
-            className="h-8 pl-8 pr-7 text-[12px]"
+            className="h-8.5 rounded-full pl-8.5 pr-7 text-[12px]"
             aria-label="Filter comparison uploads"
           />
           {query ? (
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               aria-label="Clear filter"
             >
               <X className="size-3.5" />
@@ -197,7 +197,7 @@ export function ComparisonUploadPanel({
         </div>
       ) : null}
 
-      <div className="scrollbar-thin max-h-52 overflow-y-auto rounded-lg border border-border bg-card">
+      <div className="scrollbar-thin max-h-52 overflow-y-auto rounded-2xl border border-border/80 bg-card">
         {isLoading ? (
           <div className="space-y-1 p-2">
             {[0, 1, 2].map((index) => (
@@ -235,7 +235,7 @@ export function ComparisonUploadPanel({
                         ariaLabel={`Select ${doc.title}`}
                       />
                     ) : isPreparing ? (
-                      <Loader2 className="size-4 animate-spin text-primary" />
+                      <Loader2 className="size-4 animate-spin text-[var(--color-brand-sky)]" />
                     ) : null}
                   </span>
                   <div className="min-w-0 flex-1">

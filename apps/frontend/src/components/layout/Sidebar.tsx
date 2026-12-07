@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { LogOut, Scale } from 'lucide-react';
+import { Compass, LogOut } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth, useIsAdmin } from '@/contexts/auth';
 import { Button } from '@/components/ui/button';
@@ -12,48 +12,47 @@ interface SidebarProps {
   unreadNotifications?: number;
 }
 
-/** Mova-inspired workspace sidebar with grouped navigation, active pills, and collapsed tooltips. */
+/** Floating bento workspace sidebar with Lime emblem, Obsidian active pills, and collapsed capsule rail. */
 export function Sidebar({ collapsed = false, onNavigate, unreadNotifications = 0 }: SidebarProps) {
   const isAdmin = useIsAdmin();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
   return (
-    <div className="flex h-full flex-col bg-card">
+    <div className="flex h-full flex-col overflow-hidden bg-card lg:rounded-[28px] lg:border lg:border-border/80 lg:shadow-[0_10px_34px_-16px_rgba(15,23,42,0.1)] dark:lg:shadow-none">
       <div
         className={cn(
-          'flex h-14 shrink-0 items-center border-b border-border/80 transition-all',
+          'flex h-16 shrink-0 items-center transition-all',
           collapsed ? 'justify-center px-2' : 'gap-2.5 px-4',
         )}
       >
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(23,32,51,0.16)]">
-          <Scale className="size-4" />
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-brand-lime)] text-[var(--color-brand-lime-foreground)] shadow-[0_2px_10px_-2px_rgba(185,244,60,0.6)] dark:shadow-none">
+          <Compass className="size-4" strokeWidth={2.2} />
         </div>
         {!collapsed ? (
           <div className="min-w-0">
-            <p className="truncate text-[13.5px] font-semibold tracking-tight text-foreground">Counsel Desk</p>
-            <p className="truncate text-[10.5px] font-medium text-muted-foreground">Indian Judgments</p>
+            <p className="truncate text-[14.5px] font-semibold tracking-tight text-foreground">Case Compass</p>
           </div>
         ) : null}
       </div>
 
       <nav
-        className={cn('scrollbar-thin flex-1 overflow-y-auto py-3.5', collapsed ? 'px-2' : 'px-3')}
+        className={cn('scrollbar-thin flex-1 overflow-y-auto py-2', collapsed ? 'px-2' : 'px-3')}
         aria-label="Main navigation"
       >
         {NAV_GROUPS.map((group) => {
           const items = group.items.filter((item) => !item.adminOnly || isAdmin);
           if (items.length === 0) return null;
           return (
-            <div key={group.label} className={cn(collapsed ? 'mb-3' : 'mb-4.5')}>
+            <div key={group.label} className={cn(collapsed ? 'mb-3' : 'mb-4')}>
               {!collapsed ? (
-                <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.07em] text-muted-foreground/75">
+                <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.07em] text-subtle-foreground">
                   {group.label}
                 </p>
               ) : (
                 <div className="mx-auto my-2 h-px w-6 bg-border/80" aria-hidden />
               )}
-              <ul className="space-y-0.5">
+              <ul className={cn('space-y-0.5', collapsed && 'flex flex-col items-center gap-1 space-y-0')}>
                 {items.map((item) => {
                   const showUnread = item.to === '/notifications' && unreadNotifications > 0;
                   const link = (
@@ -64,38 +63,39 @@ export function Sidebar({ collapsed = false, onNavigate, unreadNotifications = 0
                       aria-label={collapsed ? item.label : undefined}
                       className={({ isActive }) =>
                         cn(
-                          'group relative flex items-center rounded-lg text-[13px] transition-colors',
-                          collapsed ? 'justify-center p-2' : 'gap-2.5 px-2.5 py-[7px]',
+                          'group relative flex items-center rounded-full text-[13px] transition-all duration-150',
+                          collapsed ? 'size-10 justify-center p-0' : 'gap-2.5 px-3 py-2',
                           isActive
-                            ? 'bg-accent font-medium text-accent-foreground'
-                            : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+                            ? 'bg-primary font-medium text-primary-foreground shadow-[0_2px_8px_-2px_rgba(17,20,24,0.22)] dark:shadow-none'
+                            : 'text-muted-foreground hover:bg-muted/85 hover:text-foreground',
                         )
                       }
                     >
                       {({ isActive }) => (
                         <>
-                          {!collapsed && isActive ? (
-                            <span
-                              aria-hidden
-                              className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary"
-                            />
-                          ) : null}
                           <item.icon
                             className={cn(
                               'size-4 shrink-0 transition-colors',
-                              isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground',
+                              isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover:text-foreground',
                             )}
                           />
                           {!collapsed ? <span className="min-w-0 flex-1 truncate">{item.label}</span> : null}
                           {!collapsed && showUnread ? (
-                            <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-primary">
+                            <span
+                              className={cn(
+                                'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                                isActive
+                                  ? 'bg-[var(--color-brand-lime)] text-[var(--color-brand-lime-foreground)]'
+                                  : 'bg-muted text-foreground',
+                              )}
+                            >
                               {unreadNotifications > 99 ? '99+' : unreadNotifications}
                             </span>
                           ) : null}
                           {collapsed && showUnread ? (
                             <span
                               aria-hidden
-                              className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary ring-2 ring-card"
+                              className="absolute right-1.5 top-1.5 size-2 rounded-full bg-[var(--color-brand-lime)] ring-2 ring-card"
                             />
                           ) : null}
                         </>
@@ -121,9 +121,9 @@ export function Sidebar({ collapsed = false, onNavigate, unreadNotifications = 0
         })}
       </nav>
 
-      <div className={cn('shrink-0 border-t border-border/80', collapsed ? 'p-2' : 'space-y-2 p-3')}>
+      <div className={cn('shrink-0 border-t border-border/70', collapsed ? 'p-2.5' : 'space-y-2.5 p-3.5')}>
         {!collapsed && user ? (
-          <p className="truncate px-1 text-[11px] text-muted-foreground" title={user.email}>
+          <p className="truncate px-1.5 text-[11px] text-muted-foreground" title={user.email}>
             Signed in as {user.email}
           </p>
         ) : null}
@@ -131,8 +131,8 @@ export function Sidebar({ collapsed = false, onNavigate, unreadNotifications = 0
           <Tooltip label="Log out" side="right">
             <Button
               variant="ghost"
-              size="icon-sm"
-              className="w-full text-muted-foreground hover:text-destructive"
+              size="icon-pill"
+              className="mx-auto flex text-muted-foreground hover:text-destructive"
               aria-label="Log out"
               onClick={() => {
                 onNavigate?.();
@@ -145,7 +145,7 @@ export function Sidebar({ collapsed = false, onNavigate, unreadNotifications = 0
         ) : (
           <Button
             variant="outline"
-            size="sm"
+            size="pill-sm"
             className="w-full justify-start gap-2 text-muted-foreground hover:border-destructive/40 hover:text-destructive"
             onClick={() => {
               onNavigate?.();

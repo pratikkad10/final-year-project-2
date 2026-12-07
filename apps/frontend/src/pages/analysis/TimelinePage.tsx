@@ -105,7 +105,7 @@ export function TimelinePage() {
         actions={
           documentId ? (
             <Button
-              size="sm"
+              size="pill-sm"
               variant="outline"
               onClick={() => extract.mutate()}
               loading={extract.isPending}
@@ -149,18 +149,19 @@ export function TimelinePage() {
             {events.length > 1 ? (
               <div className="flex flex-wrap items-center gap-2">
                 <SearchField
+                  pill
                   value={eventFilter}
                   onChange={setEventFilter}
                   placeholder="Filter events or dates..."
                   containerClassName="min-w-0 flex-1 sm:w-64 sm:flex-initial"
-                  className="h-8 text-[12px]"
+                  className="h-8.5 text-[12px]"
                   aria-label="Filter timeline events"
                 />
                 <Button
                   type="button"
-                  size="sm"
+                  size="pill-sm"
                   variant="outline"
-                  className="h-8 gap-1.5 text-[12px]"
+                  className="h-8.5 gap-1.5 text-[12px]"
                   onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
                 >
                   <ArrowUpDown className="size-3.5" />
@@ -203,12 +204,12 @@ export function TimelinePage() {
                   const displayDate = formatTimelineDate(event.eventDate, event.dateText);
                   return (
                     <li key={rowKey} className="relative">
-                      <span className="absolute -left-[31px] top-4 size-3 rounded-full border-2 border-card bg-primary ring-2 ring-primary/15" />
-                      <div className="rounded-xl border border-border bg-background/50 p-4 transition-colors hover:border-primary/30 hover:bg-card">
+                      <span className="absolute -left-[31px] top-4 size-3 rounded-full border-2 border-card bg-primary ring-4 ring-primary/10" />
+                      <div className="rounded-2xl border border-border/75 bg-muted/35 p-4.5 transition-all hover:border-border hover:bg-card">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2 py-0.5 text-[12px] font-semibold text-accent-foreground">
-                              <Calendar className="size-3.5" />
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-2.5 py-0.5 text-[11.5px] font-semibold text-primary-foreground">
+                              <Calendar className="size-3" />
                               {displayDate}
                             </span>
                             {!event.eventDate && event.dateText ? (
@@ -218,7 +219,7 @@ export function TimelinePage() {
                           {event.pageNumber ? (
                             <Button
                               variant="outline"
-                              size="sm"
+                              size="pill-sm"
                               className="h-7 gap-1 px-2.5 text-[11.5px]"
                               onClick={() => navigate(`/judgments/${documentId}?tab=document&page=${event.pageNumber}`)}
                             >
@@ -230,7 +231,7 @@ export function TimelinePage() {
                           {event.description}
                         </p>
                         {event.sourceExcerpt ? (
-                          <p className="mt-2.5 rounded-r border-l-2 border-primary/40 bg-muted/35 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
+                          <p className="mt-2.5 rounded-r-xl border-l-2 border-[var(--color-brand-sky)]/50 bg-muted/45 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
                             {event.sourceExcerpt}
                           </p>
                         ) : null}

@@ -60,7 +60,7 @@ function renderInline(text: string, citations: CitationItem[], onCitationClick?:
             key={`cite-${key++}`}
             type="button"
             onClick={() => onCitationClick?.(citation, rank)}
-            className="mx-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-primary/25 bg-accent px-1 align-super text-[10px] font-semibold text-accent-foreground transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground"
+            className="mx-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-border bg-muted px-1.5 align-super text-[10px] font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground"
             title={`Source ${rank}: ${citation.documentTitle ?? 'Judgment'}${citation.pageNumber ? `, page ${citation.pageNumber}` : ''}`}
             aria-label={`Open citation ${rank}`}
           >
@@ -74,13 +74,19 @@ function renderInline(text: string, citations: CitationItem[], onCitationClick?:
       parts.push(<strong key={`b-${key++}`}>{match[4]}</strong>);
     } else if (match[6]) {
       parts.push(
-        <code key={`c-${key++}`} className="rounded bg-muted px-1 py-0.5 text-[12px]">
+        <code key={`c-${key++}`} className="break-words rounded bg-muted px-1 py-0.5 text-[12px]">
           {match[6]}
         </code>,
       );
     } else if (match[8] && match[9]) {
       parts.push(
-        <a key={`a-${key++}`} href={match[9]} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">
+        <a
+          key={`a-${key++}`}
+          href={match[9]}
+          target="_blank"
+          rel="noreferrer"
+          className="break-all text-[var(--color-link)] underline underline-offset-2"
+        >
           {match[8]}
         </a>,
       );
@@ -174,5 +180,11 @@ export function AnswerMarkdown({ content, citations, onCitationClick }: Props) {
   flushParagraph();
   flushList();
 
-  return <div className="answer-content text-foreground">{blocks.map((block, index) => <Fragment key={index}>{block}</Fragment>)}</div>;
+  return (
+    <div className="answer-content min-w-0 text-foreground">
+      {blocks.map((block, index) => (
+        <Fragment key={index}>{block}</Fragment>
+      ))}
+    </div>
+  );
 }

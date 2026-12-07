@@ -76,7 +76,7 @@ export function ComparisonHistorySection({
         </div>
         <Button
           variant="outline"
-          size="sm"
+          size="pill-sm"
           onClick={onClearAll}
           disabled={disabled || total === 0 || isClearing}
         >
@@ -85,12 +85,12 @@ export function ComparisonHistorySection({
       </CardHeader>
       <CardContent className="space-y-3 pt-2">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
             placeholder="Filter comparison history by case name or focus"
-            className="pl-8"
+            className="rounded-full pl-9"
             aria-label="Filter comparison history"
           />
         </div>
@@ -100,15 +100,15 @@ export function ComparisonHistorySection({
             No saved comparisons matched “{search}”.
           </p>
         ) : (
-          <div className="divide-y divide-border rounded-xl border border-border bg-card">
+          <div className="divide-y divide-border/70 rounded-2xl border border-border/80 bg-card">
             {items.map((item) => {
               const isActive = activeComparisonId === item.id;
               return (
                 <div
                   key={item.id}
                   className={cn(
-                    'flex flex-col gap-3 p-4 transition-colors hover:bg-muted/20 sm:flex-row sm:items-start sm:justify-between',
-                    isActive && 'bg-primary/[0.04]',
+                    'flex flex-col gap-3 p-4 transition-colors hover:bg-muted/35 sm:flex-row sm:items-start sm:justify-between',
+                    isActive && 'bg-muted/55',
                   )}
                 >
                   <div className="min-w-0 flex-1 space-y-1.5">
@@ -117,7 +117,7 @@ export function ComparisonHistorySection({
                         type="button"
                         onClick={() => onOpen(item)}
                         disabled={disabled}
-                        className="text-left text-[13px] font-semibold text-foreground hover:text-primary hover:underline"
+                        className="text-left text-[13px] font-semibold text-foreground hover:text-[var(--color-link)] hover:underline"
                       >
                         {item.title}
                       </button>
@@ -126,14 +126,14 @@ export function ComparisonHistorySection({
                       {isActive ? <Badge variant="primary" dot>Viewing</Badge> : null}
                     </div>
                     {item.focus ? (
-                      <p className="text-[11.5px] text-primary">Focus: {item.focus}</p>
+                      <p className="text-[11.5px] text-[var(--color-link)]">Focus: {item.focus}</p>
                     ) : null}
                     {item.documentTitles.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
                         {item.documentTitles.map((docTitle, idx) => (
                           <span
                             key={`${item.id}-${item.documentIds[idx] ?? docTitle}-${idx}`}
-                            className="inline-flex max-w-full items-center truncate rounded border border-border/80 bg-muted/40 px-2 py-0.5 text-[11px] text-foreground/85"
+                            className="inline-flex max-w-full items-center truncate rounded-full border border-border/80 bg-muted/45 px-2.5 py-0.5 text-[11px] text-foreground/85"
                           >
                             {docTitle}
                           </span>
@@ -150,12 +150,12 @@ export function ComparisonHistorySection({
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <Button size="sm" variant="outline" onClick={() => onOpen(item)} disabled={disabled}>
+                    <Button size="pill-sm" variant="outline" onClick={() => onOpen(item)} disabled={disabled}>
                       Open
                     </Button>
                     {item.documentIds.length >= 2 ? (
                       <Button
-                        size="sm"
+                        size="pill-sm"
                         variant="ghost"
                         onClick={() => onRecompare(item)}
                         disabled={disabled}

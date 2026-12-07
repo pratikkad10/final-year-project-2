@@ -45,7 +45,7 @@ export function ForgotPasswordPage() {
       title="Reset your password"
       subtitle="We will email you a secure reset link."
       footer={
-        <Link className="font-medium text-primary hover:underline" to="/auth/login">
+        <Link className="font-medium text-[var(--color-link)] hover:underline" to="/auth/login">
           Back to sign in
         </Link>
       }
@@ -69,7 +69,7 @@ export function ForgotPasswordPage() {
           <Field label="Email" htmlFor="email">
             <Input id="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
           </Field>
-          <Button type="submit" className="h-9.5 w-full" loading={loading}>
+          <Button type="submit" size="pill-lg" className="w-full" loading={loading}>
             Send reset link
           </Button>
         </form>
@@ -133,7 +133,7 @@ export function ResetPasswordPage() {
           <Field label="Confirm new password" htmlFor="confirmPassword" error={errors.confirmPassword?.message}>
             <Input id="confirmPassword" type="password" autoComplete="new-password" {...register('confirmPassword')} />
           </Field>
-          <Button type="submit" className="h-9.5 w-full" loading={isSubmitting}>
+          <Button type="submit" size="pill-lg" className="w-full" loading={isSubmitting}>
             Update password
           </Button>
         </form>
@@ -258,7 +258,7 @@ export function VerifyPendingPage() {
       footer={
         <button
           type="button"
-          className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+          className="inline-flex items-center gap-1.5 font-medium text-[var(--color-link)] hover:underline"
           onClick={() => void logout().then(() => navigate('/auth/login', { replace: true }))}
         >
           <LogOut className="size-3.5" /> Sign out and use another account
@@ -266,8 +266,8 @@ export function VerifyPendingPage() {
       }
     >
       <div className="space-y-4">
-        <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-[12.5px]">
-          <MailCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+        <div className="flex items-start gap-2.5 rounded-2xl border border-border/80 bg-muted/40 p-3.5 text-[12.5px]">
+          <MailCheck className="mt-0.5 size-4 shrink-0 text-[var(--color-brand-sky)]" />
           <div className="min-w-0">
             <p className="font-medium text-foreground">Verification required for</p>
             <p className="truncate text-muted-foreground">{user.email}</p>
@@ -297,10 +297,10 @@ export function VerifyPendingPage() {
         ) : null}
 
         <div className="space-y-2.5 pt-1">
-          <Button className="h-9.5 w-full" onClick={() => void checkVerified()} loading={checking}>
+          <Button size="pill-lg" className="w-full" onClick={() => void checkVerified()} loading={checking}>
             <CheckCircle2 /> I've verified my email
           </Button>
-          <Button variant="outline" className="h-9.5 w-full" onClick={() => void resend()} loading={sending}>
+          <Button variant="outline" size="pill-lg" className="w-full" onClick={() => void resend()} loading={sending}>
             <RefreshCw /> Resend verification email
           </Button>
         </div>
@@ -352,7 +352,7 @@ export function VerifyEmailPage() {
           <Alert variant="success" title="Email verified">
             {message} has been verified. Your workspace and dashboard are now unlocked.
           </Alert>
-          <Button asChild className="h-9.5 w-full">
+          <Button asChild size="pill-lg" className="w-full">
             <Link to={user ? '/' : '/auth/login'}>
               {user ? 'Continue to dashboard' : 'Sign in to dashboard'} <ArrowRight />
             </Link>
@@ -363,7 +363,7 @@ export function VerifyEmailPage() {
           <Alert variant="danger" title="Verification failed">
             {message}
           </Alert>
-          <Button asChild variant="outline" className="h-9.5 w-full">
+          <Button asChild variant="outline" size="pill-lg" className="w-full">
             <Link to={user ? '/auth/verify-pending' : '/auth/login'}>
               {user ? 'Request a new verification link' : 'Back to sign in'}
             </Link>

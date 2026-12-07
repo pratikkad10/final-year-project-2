@@ -20,17 +20,17 @@ export function DialogContent({
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-[1.5px] transition-opacity" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-[2px] transition-opacity" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-[0_20px_50px_-12px_rgba(16,24,40,0.22)] outline-none',
+          'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border/80 bg-card p-6 shadow-[0_24px_48px_-12px_rgba(15,23,42,0.22)] outline-none dark:shadow-none',
           className,
         )}
         {...props}
       >
         {children}
         <DialogPrimitive.Close
-          className="absolute right-3.5 top-3.5 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="absolute right-3.5 top-3.5 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           aria-label="Close dialog"
         >
           <X className="size-4" />
@@ -72,7 +72,7 @@ export function DropdownMenuContent({
         align={align}
         sideOffset={6}
         className={cn(
-          'z-50 min-w-[200px] overflow-hidden rounded-lg border border-border bg-card p-1 shadow-[0_12px_32px_-8px_rgba(16,24,40,0.16)]',
+          'z-50 min-w-[208px] overflow-hidden rounded-2xl border border-border/80 bg-card p-1.5 shadow-[0_18px_40px_-12px_rgba(15,23,42,0.18)] dark:shadow-none',
           className,
         )}
         {...props}
@@ -91,7 +91,7 @@ export function DropdownMenuItem({
   return (
     <DropdownPrimitive.Item
       className={cn(
-        'flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium text-foreground outline-none transition-colors data-[highlighted]:bg-muted [&_svg]:size-3.5 [&_svg]:text-muted-foreground',
+        'flex cursor-pointer select-none items-center gap-2 rounded-xl px-3 py-1.5 text-[12.5px] font-medium text-foreground outline-none transition-colors data-[highlighted]:bg-muted [&_svg]:size-3.5 [&_svg]:text-muted-foreground',
         destructive && 'text-destructive [&_svg]:text-destructive',
         className,
       )}
@@ -123,7 +123,7 @@ export function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        'flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg border border-input bg-card px-3 text-[13px] text-foreground shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors hover:border-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 [&>span]:min-w-0 [&>span]:truncate',
+        'flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-xl border border-input bg-card px-3.5 text-[13px] text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150 hover:border-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 [&>span]:min-w-0 [&>span]:truncate',
         className,
       )}
       {...props}
@@ -147,7 +147,7 @@ export function SelectContent({
         position="popper"
         sideOffset={4}
         className={cn(
-          'z-50 max-h-72 min-w-[8rem] overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-[0_12px_32px_-8px_rgba(16,24,40,0.16)]',
+          'z-50 max-h-72 min-w-[8rem] overflow-y-auto rounded-2xl border border-border/80 bg-card p-1.5 shadow-[0_18px_40px_-12px_rgba(15,23,42,0.18)] dark:shadow-none',
           className,
         )}
         {...props}
@@ -166,13 +166,13 @@ export function SelectItem({
   return (
     <SelectPrimitive.Item
       className={cn(
-        'relative flex cursor-pointer select-none items-center rounded-md px-2.5 py-1.5 pr-7 text-[12.5px] outline-none transition-colors data-[highlighted]:bg-muted',
+        'relative flex cursor-pointer select-none items-center rounded-xl px-3 py-1.5 pr-7 text-[12.5px] outline-none transition-colors data-[highlighted]:bg-muted',
         className,
       )}
       {...props}
     >
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-      <SelectPrimitive.ItemIndicator className="absolute right-2 text-primary">
+      <SelectPrimitive.ItemIndicator className="absolute right-2.5 text-foreground">
         <Check className="size-3.5" />
       </SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
@@ -184,7 +184,7 @@ export const Tabs = TabsPrimitive.Root;
 export function TabsList({ className, ...props }: React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>) {
   return (
     <TabsPrimitive.List
-      className={cn('inline-flex items-center gap-1 rounded-lg border border-border bg-muted/60 p-1', className)}
+      className={cn('inline-flex items-center gap-1 rounded-full border border-border/75 bg-muted/80 p-1', className)}
       {...props}
     />
   );
@@ -194,7 +194,7 @@ export function TabsTrigger({ className, ...props }: React.ComponentPropsWithout
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'rounded-md px-3 py-1.5 text-[12.5px] font-medium text-muted-foreground transition-all data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-[0_1px_2px_rgba(16,24,40,0.06)]',
+        'rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-muted-foreground transition-all duration-150 hover:text-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-[0_1px_3px_rgba(15,23,42,0.12)]',
         className,
       )}
       {...props}
@@ -225,7 +225,7 @@ export function Tooltip({
           <TooltipPrimitive.Content
             side={side}
             sideOffset={8}
-            className="z-50 rounded-md bg-slate-900 px-2.5 py-1 text-[11.5px] font-medium text-white shadow-md dark:bg-slate-700"
+            className="z-50 rounded-full bg-foreground px-3 py-1 text-[11.5px] font-medium text-background shadow-md"
           >
             {label}
           </TooltipPrimitive.Content>
@@ -241,9 +241,9 @@ export function Switch({ checked, onCheckedChange, disabled }: { checked: boolea
       checked={checked}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
-      className="peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted transition-colors data-[state=checked]:bg-primary disabled:opacity-50"
+      className="group peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted transition-colors data-[state=checked]:bg-primary disabled:opacity-50"
     >
-      <SwitchPrimitive.Thumb className="pointer-events-none block size-4 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0.5" />
+      <SwitchPrimitive.Thumb className="pointer-events-none block size-4 rounded-full bg-card shadow-xs transition-transform group-data-[state=checked]:bg-primary-foreground data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0.5" />
     </SwitchPrimitive.Root>
   );
 }
@@ -264,10 +264,10 @@ export function Checkbox({
       checked={checked}
       onCheckedChange={(value) => onCheckedChange(value === true)}
       aria-label={ariaLabel}
-      className="flex size-4 items-center justify-center rounded border border-input bg-card data-[state=checked]:border-primary data-[state=checked]:bg-primary"
+      className="flex size-4 items-center justify-center rounded-md border border-input bg-card transition-colors data-[state=checked]:border-primary data-[state=checked]:bg-primary"
     >
       <CheckboxPrimitive.Indicator>
-        <Check className="size-3 text-white" />
+        <Check className="size-3 text-primary-foreground" />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );
@@ -306,7 +306,7 @@ export function ConfirmDialog({
         <DialogFooter>
           <button
             type="button"
-            className="h-9 rounded-md border border-border px-3.5 text-sm hover:bg-muted"
+            className="h-9 rounded-xl border border-border bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted"
             onClick={() => onOpenChange(false)}
           >
             Cancel
@@ -314,8 +314,10 @@ export function ConfirmDialog({
           <button
             type="button"
             className={cn(
-              'h-9 rounded-md px-3.5 text-sm font-medium text-white disabled:opacity-60',
-              destructive ? 'bg-destructive hover:bg-destructive/90' : 'bg-primary hover:bg-primary/90',
+              'h-9 rounded-xl px-4 text-sm font-medium transition-opacity disabled:opacity-60',
+              destructive
+                ? 'bg-destructive text-white hover:bg-destructive/90'
+                : 'bg-primary text-primary-foreground hover:opacity-90',
             )}
             onClick={onConfirm}
             disabled={loading}

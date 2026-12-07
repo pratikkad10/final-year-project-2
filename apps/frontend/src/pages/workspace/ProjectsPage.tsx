@@ -6,7 +6,7 @@ import { notify, quantity } from '@/lib/notify';
 import { api } from '@/lib/api';
 import { relativeTime, titleCase } from '@/lib/utils';
 import type { ProjectSummary } from '@/types/api';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Skeleton } from '@/components/ui/card';
+import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState, PageHeader, Skeleton } from '@/components/ui/card';
 import { Field, Input, SearchField, Textarea } from '@/components/ui/input';
 import {
   ConfirmDialog,
@@ -22,12 +22,6 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/overlays';
-
-const STATUS_VARIANT: Record<string, 'primary' | 'success' | 'default'> = {
-  ACTIVE: 'primary',
-  COMPLETED: 'success',
-  ARCHIVED: 'default',
-};
 
 type ProjectFilter = 'ALL' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
 
@@ -99,7 +93,7 @@ export function ProjectsPage() {
         description="Organise judgments, verified citations, and research notes around a single legal question, then export a formatted report."
         breadcrumbs={[{ label: 'Research Workspace' }, { label: 'Projects' }]}
         actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Button size="pill-sm" onClick={() => setCreateOpen(true)}>
             <FolderPlus /> New project
           </Button>
         }
@@ -108,6 +102,7 @@ export function ProjectsPage() {
       {items.length > 0 ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <SearchField
+            pill
             value={search}
             onChange={setSearch}
             placeholder="Filter projects by name or research question..."
@@ -170,18 +165,21 @@ export function ProjectsPage() {
           {filteredItems.map((project) => (
             <Card
               key={project.id}
-              className="group flex flex-col justify-between transition-all hover:border-primary/35 hover:shadow-[0_4px_12px_-4px_rgba(23,32,51,0.08)]"
+              className="group flex flex-col justify-between transition-all hover:-translate-y-0.5 hover:border-border hover:shadow-[0_14px_30px_-16px_rgba(15,23,42,0.14)]"
             >
               <CardHeader className="flex-row items-start justify-between gap-2 border-b-0 pb-2">
                 <div className="min-w-0">
-                  <div className="mb-1.5 flex items-center gap-2">
-                    <Badge variant={STATUS_VARIANT[project.status] ?? 'default'} dot>
-                      {titleCase(project.status)}
-                    </Badge>
-                    <span className="text-[11px] text-muted-foreground">Updated {relativeTime(project.updatedAt)}</span>
+                  <div className="mb-1.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                    {project.status !== 'ACTIVE' ? (
+                      <>
+                        <span className="font-medium text-foreground">{titleCase(project.status)}</span>
+                        <span>·</span>
+                      </>
+                    ) : null}
+                    <span>Updated {relativeTime(project.updatedAt)}</span>
                   </div>
                   <CardTitle className="truncate text-[15px]">
-                    <Link to={`/workspace/projects/${project.id}`} className="hover:text-primary hover:underline">
+                    <Link to={`/workspace/projects/${project.id}`} className="hover:text-[var(--color-link)] hover:underline">
                       {project.name}
                     </Link>
                   </CardTitle>
@@ -205,12 +203,12 @@ export function ProjectsPage() {
                   </DropdownMenuContent>
                 </DropdownMenu>
               </CardHeader>
-              <CardContent className="flex items-center justify-between gap-2 border-t border-border/70 py-3">
+              <CardContent className="flex items-center justify-between gap-2 border-t border-border/65 py-3.5">
                 <span className="text-[11.5px] tabular-nums text-muted-foreground">
                   {quantity(project.documentCount, 'judgment')} · {quantity(project.citationCount, 'citation')} ·{' '}
                   {quantity(project.noteCount, 'note')}
                 </span>
-                <Button variant="ghost" size="sm" className="h-7 gap-1 px-2.5 text-[12px]" asChild>
+                <Button variant="secondary" size="pill-sm" className="h-7 gap-1 px-3 text-[12px]" asChild>
                   <Link to={`/workspace/projects/${project.id}`}>
                     Open <ArrowRight className="size-3.5" />
                   </Link>

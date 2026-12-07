@@ -522,11 +522,11 @@ export function ComparePage() {
           compareData || manualData || comparisonIdParam || selected.length > 0 ? (
             <>
               {compareData || manualData || comparisonIdParam ? (
-                <Button variant="outline" size="sm" onClick={scrollToHistory} disabled={streaming}>
+                <Button variant="outline" size="pill-sm" onClick={scrollToHistory} disabled={streaming}>
                   <History /> History{totalSavedCount > 0 ? ` (${totalSavedCount})` : ''}
                 </Button>
               ) : null}
-              <Button variant="outline" size="sm" onClick={startNewComparison} disabled={streaming || manualLoading}>
+              <Button variant="outline" size="pill-sm" onClick={startNewComparison} disabled={streaming || manualLoading}>
                 <Plus /> New comparison
               </Button>
             </>
@@ -562,9 +562,9 @@ export function ComparePage() {
 
         <div ref={resultSectionRef} className="min-w-0 space-y-4">
           {streaming ? (
-            <Card className="border-primary/30 bg-accent/40">
+            <Card className="border-border/80 bg-muted/50">
               <CardContent className="flex items-center gap-2.5 py-3 text-[13px] text-foreground">
-                <Spinner className="size-4 text-primary" /> {stageMessage || 'Preparing detailed comparison...'}
+                <Spinner className="size-4 text-[var(--color-brand-sky)]" /> {stageMessage || 'Preparing detailed comparison...'}
               </CardContent>
             </Card>
           ) : null}
@@ -654,20 +654,20 @@ export function ComparePage() {
                       {(compareData.availableDocumentIds?.length ?? selected.length) >= 2 ? (
                         <Button
                           variant="outline"
-                          size="sm"
+                          size="pill-sm"
                           onClick={() => void runManualCompare(compareData.availableDocumentIds ?? selected)}
                         >
                           <Columns3 /> Side-by-side view
                         </Button>
                       ) : null}
-                      <Button variant="outline" size="sm" onClick={showAllHistory}>
+                      <Button variant="outline" size="pill-sm" onClick={showAllHistory}>
                         <History /> History
                       </Button>
                       {(compareData.availableDocumentIds?.length ?? selected.length) >= 2 &&
                       (compareData.availableDocumentIds?.length ?? selected.length) <= 4 ? (
                         <Button
                           variant="outline"
-                          size="sm"
+                          size="pill-sm"
                           onClick={() =>
                             void runCompare(
                               compareData.availableDocumentIds ?? selected,
@@ -699,7 +699,7 @@ export function ComparePage() {
                             return (
                               <div
                                 key={`mobile-${item.documentId}-${String(key)}`}
-                                className="rounded-lg border border-border bg-muted/25 p-3 text-[12.5px] leading-relaxed"
+                                className="rounded-2xl border border-border/75 bg-muted/35 p-3.5 text-[12.5px] leading-relaxed"
                               >
                                 <p className="mb-1 text-[11.5px] font-semibold text-foreground">{item.title}</p>
                                 {Array.isArray(value) ? (
@@ -880,12 +880,12 @@ export function ComparePage() {
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   {selected.length >= 2 ? (
                     <>
-                      <Button size="sm" onClick={() => void runManualCompare()} loading={manualLoading} disabled={streaming}>
+                      <Button size="pill-sm" onClick={() => void runManualCompare()} loading={manualLoading} disabled={streaming}>
                         <Columns3 /> Compare {selected.length} side by side
                       </Button>
                       {selected.length <= 4 ? (
                         <Button
-                          size="sm"
+                          size="pill-sm"
                           variant="outline"
                           onClick={() => void runCompare(undefined, undefined, false)}
                           disabled={streaming || manualLoading}
@@ -896,7 +896,7 @@ export function ComparePage() {
                     </>
                   ) : quickCompareDocs.length >= 2 ? (
                     <Button
-                      size="sm"
+                      size="pill-sm"
                       onClick={() => void runManualCompare(quickCompareDocs.slice(0, 10).map((doc) => doc.id))}
                       loading={manualLoading}
                       disabled={streaming}

@@ -157,9 +157,9 @@ export function PdfViewer({ url, blob, page, onPageChange, onDownload, highlight
   );
 
   return (
-    <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(16,24,40,0.03)]">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-3.5 py-2.5">
-        <Button variant="outline" size="icon-sm" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous PDF page">
+    <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_4px_20px_-10px_rgba(15,23,42,0.08)] dark:shadow-none">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/70 bg-muted/35 px-4 py-2.5">
+        <Button variant="outline" size="icon-sm" className="rounded-full" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous PDF page">
           <ChevronLeft />
         </Button>
         <span className="min-w-[92px] text-center text-[12px] text-muted-foreground tabular-nums">
@@ -170,20 +170,20 @@ export function PdfViewer({ url, blob, page, onPageChange, onDownload, highlight
             min={1}
             max={numPages || 1}
             onChange={(event) => go(Number(event.target.value))}
-            className="mx-1.5 w-12 rounded border border-border bg-card px-1 py-0.5 text-center text-[12px] text-foreground"
+            className="mx-1.5 w-12 rounded-full border border-border bg-card px-2 py-0.5 text-center text-[12px] text-foreground"
             aria-label="PDF page number"
           />
           of {numPages || '-'}
         </span>
-        <Button variant="outline" size="icon-sm" onClick={() => go(page + 1)} disabled={page >= numPages} aria-label="Next PDF page">
+        <Button variant="outline" size="icon-sm" className="rounded-full" onClick={() => go(page + 1)} disabled={page >= numPages} aria-label="Next PDF page">
           <ChevronRight />
         </Button>
         <div className="mx-1 h-5 w-px bg-border" />
-        <Button variant="ghost" size="icon-sm" onClick={() => setScale((value) => Math.max(0.6, value - 0.15))} aria-label="Zoom out">
+        <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => setScale((value) => Math.max(0.6, value - 0.15))} aria-label="Zoom out">
           <ZoomOut />
         </Button>
-        <span className="w-10 text-center text-[11px] text-muted-foreground">{Math.round(scale * 100)}%</span>
-        <Button variant="ghost" size="icon-sm" onClick={() => setScale((value) => Math.min(2.5, value + 0.15))} aria-label="Zoom in">
+        <span className="w-10 text-center text-[11px] font-medium text-muted-foreground tabular-nums">{Math.round(scale * 100)}%</span>
+        <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => setScale((value) => Math.min(2.5, value + 0.15))} aria-label="Zoom in">
           <ZoomIn />
         </Button>
         <div className="ml-auto flex items-center gap-2">
@@ -193,7 +193,7 @@ export function PdfViewer({ url, blob, page, onPageChange, onDownload, highlight
           {onDownload || blob ? (
             <Button
               variant="outline"
-              size="sm"
+              size="pill-sm"
               onClick={() => {
                 if (onDownload) onDownload();
                 else if (blob) downloadBlob(blob, fileName ?? 'judgment.pdf');
@@ -202,7 +202,7 @@ export function PdfViewer({ url, blob, page, onPageChange, onDownload, highlight
               <Download /> PDF
             </Button>
           ) : url ? (
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="pill-sm" asChild>
               <a href={url} download={fileName ?? 'judgment.pdf'} target="_blank" rel="noreferrer">
                 <Download /> PDF
               </a>

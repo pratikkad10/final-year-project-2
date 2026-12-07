@@ -9,7 +9,7 @@ export { NotesPage } from './NotesPage';
 
 export function UploadShortcut() {
   return (
-    <Button variant="outline" size="sm" asChild>
+    <Button variant="outline" size="pill-sm" asChild>
       <Link to="/judgments/upload">
         <Upload /> Upload judgment
       </Link>

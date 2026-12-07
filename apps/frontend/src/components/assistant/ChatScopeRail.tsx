@@ -21,24 +21,30 @@ export function ChatScopeRail({
       <Card>
         <CardHeader className="flex-row items-center justify-between gap-2 py-3.5">
           <CardTitle className="flex items-center gap-2">
-            <BookOpen className="size-4 text-primary" /> Selected judgments
+            <BookOpen className="size-4 text-[var(--color-brand-sky)]" /> Selected judgments
           </CardTitle>
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-[11.5px]" onClick={onEditScope}>
+          <Button variant="ghost" size="pill-sm" className="h-7 px-2.5 text-[11.5px]" onClick={onEditScope}>
             <Settings2 className="size-3.5" /> Edit
           </Button>
         </CardHeader>
         <CardContent className="p-4">
           {documents.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border bg-muted/25 p-3 text-[12px] text-muted-foreground">
-              Searching across your <span className="font-medium text-foreground">entire library</span>. Click Edit above to scope this conversation to specific cases.
+            <div className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-[12px] text-foreground">
+              <p className="font-medium text-amber-800 dark:text-amber-300">No judgment selected</p>
+              <p className="text-muted-foreground">
+                Select at least one judgment to ask questions in this conversation.
+              </p>
+              <Button size="pill-sm" variant="outline" onClick={onEditScope}>
+                Select judgments
+              </Button>
             </div>
           ) : (
             <ul className="space-y-2">
               {documents.map((doc) => (
-                <li key={doc.id} className="rounded-lg border border-border/80 bg-background/50 p-2.5">
+                <li key={doc.id} className="rounded-xl border border-border/75 bg-muted/35 p-2.5">
                   <Link
                     to={`/judgments/${doc.id}`}
-                    className="flex items-start gap-2 text-[12.5px] font-medium text-foreground hover:text-primary hover:underline"
+                    className="flex items-start gap-2 text-[12.5px] font-medium text-foreground hover:text-[var(--color-link)] hover:underline"
                   >
                     <FileText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                     <span className="line-clamp-2 min-w-0 flex-1">{doc.title}</span>
@@ -58,7 +64,7 @@ export function ChatScopeRail({
       <Card>
         <CardHeader className="flex-row items-center justify-between gap-2 py-3.5">
           <CardTitle className="flex items-center gap-2">
-            <Scale className="size-4 text-primary" /> Thread citations
+            <Scale className="size-4 text-[var(--color-brand-sky)]" /> Thread citations
           </CardTitle>
           <span className="text-[11.5px] tabular-nums text-muted-foreground">
             {quantity(citations.length, 'source')}
@@ -76,10 +82,10 @@ export function ChatScopeRail({
                   <button
                     type="button"
                     onClick={() => openCitation(navigate, citation)}
-                    className="group flex w-full items-start justify-between gap-2 rounded-lg border border-border/80 bg-background/50 px-2.5 py-2 text-left transition-colors hover:border-primary/35 hover:bg-muted/40"
+                    className="group flex w-full items-start justify-between gap-2 rounded-xl border border-border/75 bg-muted/35 px-3 py-2 text-left transition-colors hover:border-border hover:bg-muted/65"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12px] font-medium text-foreground group-hover:text-primary">
+                      <p className="truncate text-[12px] font-medium text-foreground group-hover:text-[var(--color-link)]">
                         {citation.documentTitle ?? 'Judgment'}
                       </p>
                       <p className="text-[11px] text-muted-foreground">
@@ -87,7 +93,7 @@ export function ChatScopeRail({
                         {citation.paragraphNumber ? ` · ¶ ${citation.paragraphNumber}` : ''}
                       </p>
                     </div>
-                    <ExternalLink className="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-hover:text-primary" />
+                    <ExternalLink className="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
                   </button>
                 </li>
               ))}

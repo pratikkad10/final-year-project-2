@@ -78,10 +78,10 @@ export function ProcessingPage() {
         breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Processing Status' }]}
         actions={
           <>
-            <Button variant="outline" size="sm" loading={isFetching} onClick={() => void refetch()}>
+            <Button variant="outline" size="pill-sm" loading={isFetching} onClick={() => void refetch()}>
               <RotateCcw /> Refresh
             </Button>
-            <Button size="sm" asChild>
+            <Button size="pill-sm" asChild>
               <Link to="/judgments/upload">
                 <Plus /> Upload
               </Link>
@@ -191,7 +191,7 @@ export function ProcessingPage() {
                       <Link
                         to={`/judgments/${doc.id}`}
                         title={doc.title}
-                        className="block truncate font-medium text-foreground hover:text-primary hover:underline"
+                        className="block truncate font-medium text-foreground hover:text-[var(--color-link)] hover:underline"
                       >
                         {doc.title}
                       </Link>
@@ -206,7 +206,7 @@ export function ProcessingPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2.5">
-                        <Progress value={job?.progress ?? 0} className="flex-1" />
+                        <Progress value={job?.progress ?? 0} tone="sky" className="flex-1" />
                         <span className="w-9 text-right text-[11.5px] tabular-nums text-muted-foreground">
                           {job?.progress ?? 0}%
                         </span>

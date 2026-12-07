@@ -39,6 +39,7 @@ export function AdminUsersTab({
         <CardContent className="flex flex-wrap items-center gap-2.5 p-4">
           <div className="min-w-[240px] flex-1">
             <SearchField
+              pill
               value={userQuery}
               onChange={onUserQueryChange}
               onClear={() => onUserQueryChange('')}
@@ -247,20 +248,22 @@ export function AdminJobsTab({
                     {job.ownerEmail}
                   </TableCell>
                   <TableCell>
-                    <Badge
-                      variant={
-                        job.status === 'FAILED'
-                          ? 'danger'
-                          : job.status === 'COMPLETED'
-                            ? 'success'
+                    {job.status === 'COMPLETED' ? (
+                      <span className="text-[12px] text-muted-foreground">{titleCase(job.status)}</span>
+                    ) : (
+                      <Badge
+                        variant={
+                          job.status === 'FAILED'
+                            ? 'danger'
                             : job.status === 'ACTIVE'
                               ? 'primary'
                               : 'warning'
-                      }
-                      dot
-                    >
-                      {titleCase(job.status)}
-                    </Badge>
+                        }
+                        dot
+                      >
+                        {titleCase(job.status)}
+                      </Badge>
+                    )}
                   </TableCell>
                   <TableCell className="text-[11.5px] text-muted-foreground">{job.stage.replace(/_/g, ' ')}</TableCell>
                   <TableCell className="tabular-nums text-[12px]">{job.attempts}</TableCell>
@@ -270,7 +273,7 @@ export function AdminJobsTab({
                   <TableCell>
                     <Button
                       variant="outline"
-                      size="sm"
+                      size="pill-sm"
                       disabled={['QUEUED', 'ACTIVE'].includes(job.status)}
                       loading={retryingPending && retryingId === job.id}
                       onClick={() => onRetryJob(job.id)}

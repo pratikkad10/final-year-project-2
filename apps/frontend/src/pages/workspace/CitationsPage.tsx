@@ -100,6 +100,7 @@ export function CitationsPage() {
 
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
         <SearchField
+          pill
           value={search}
           onChange={setSearch}
           placeholder="Search citations by judgment, court, quote, or note..."
@@ -160,7 +161,7 @@ export function CitationsPage() {
               </div>
               <div className="grid gap-3 lg:grid-cols-2">
                 {citations.map((citation) => (
-                  <Card key={citation.id} className="flex flex-col justify-between p-4">
+                  <Card key={citation.id} className="flex flex-col justify-between p-5">
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <button
@@ -168,7 +169,7 @@ export function CitationsPage() {
                           className="min-w-0 flex-1 text-left"
                           onClick={() => openCitation(navigate, { ...citation, verified: true })}
                         >
-                          <p className="truncate text-[13.5px] font-semibold text-foreground hover:text-primary">
+                          <p className="truncate text-[13.5px] font-semibold text-foreground hover:text-[var(--color-link)]">
                             {citation.documentTitle}
                           </p>
                           <p className="mt-0.5 text-[11.5px] text-muted-foreground">
@@ -203,19 +204,16 @@ export function CitationsPage() {
                           </Button>
                         </div>
                       </div>
-                      <p className="mt-2.5 line-clamp-4 border-l-2 border-primary/35 pl-3 text-[12px] leading-relaxed text-muted-foreground">
+                      <p className="mt-2.5 line-clamp-4 border-l-2 border-[var(--color-brand-sky)]/50 pl-3 text-[12px] leading-relaxed text-muted-foreground">
                         {citation.excerpt}
                       </p>
                       {citation.note ? (
-                        <p className="mt-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-[11.5px] italic text-muted-foreground">
+                        <p className="mt-2.5 rounded-xl bg-muted/45 px-3 py-2 text-[11.5px] italic text-muted-foreground">
                           Note: {citation.note}
                         </p>
                       ) : null}
                     </div>
-                    <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5">
-                      <Badge variant="success" dot>
-                        Verified passage
-                      </Badge>
+                    <div className="mt-3 flex items-center justify-end border-t border-border/70 pt-2.5">
                       <span className="text-[11px] text-muted-foreground">Saved {relativeTime(citation.createdAt)}</span>
                     </div>
                   </Card>

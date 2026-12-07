@@ -42,30 +42,26 @@ export function JudgmentOverviewTab({
 
   return (
     <div className="grid gap-5 lg:grid-cols-12">
-      <div className="space-y-4 lg:col-span-8">
+      <div className="min-w-0 space-y-4 lg:col-span-8">
         <Card>
           <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle>Case summary</CardTitle>
               {summary ? (
                 <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                  Generated {formatDateTime(summary.generatedAt)}
+                  Generated {formatDateTime(summary.generatedAt)} · {citations.length}{' '}
+                  {citations.length === 1 ? 'citation' : 'citations'}
                 </p>
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {summary ? (
-                <>
-                  <Badge variant="success" dot>
-                    {citations.length} verified citations
-                  </Badge>
-                  <Button size="sm" variant="ghost" asChild>
-                    <Link to={`/analysis/summary?documentId=${doc.id}`}>Version history</Link>
-                  </Button>
-                </>
+                <Button size="pill-sm" variant="ghost" asChild>
+                  <Link to={`/analysis/summary?documentId=${doc.id}`}>Version history</Link>
+                </Button>
               ) : null}
               <Button
-                size="sm"
+                size="pill-sm"
                 variant="outline"
                 onClick={() => generate.mutate()}
                 loading={generate.isPending}
@@ -151,13 +147,17 @@ export function JudgmentOverviewTab({
                   </section>
                 ) : null}
                 {summary.provisions.length ? (
-                  <section className="space-y-2">
+                  <section className="min-w-0 space-y-2">
                     <h3 className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
                       Provisions
                     </h3>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex min-w-0 flex-wrap gap-1.5">
                       {summary.provisions.map((provision) => (
-                        <Badge key={provision} variant="outline">
+                        <Badge
+                          key={provision}
+                          variant="outline"
+                          className="max-w-full whitespace-normal break-words py-1 text-left leading-snug"
+                        >
                           {provision}
                         </Badge>
                       ))}
@@ -191,7 +191,7 @@ export function JudgmentOverviewTab({
         ) : null}
       </div>
 
-      <div className="space-y-4 lg:col-span-4">
+      <div className="min-w-0 space-y-4 lg:col-span-4">
         <Card>
           <CardHeader>
             <CardTitle>Extracted metadata</CardTitle>
@@ -207,9 +207,9 @@ export function JudgmentOverviewTab({
               ['Acts', doc.metadata?.acts?.join('; ')],
               ['Sections', doc.metadata?.sections?.join('; ')],
             ].map(([label, value]) => (
-              <div key={label as string} className="grid grid-cols-[100px_1fr] gap-2">
+              <div key={label as string} className="grid grid-cols-[100px_minmax(0,1fr)] gap-2">
                 <dt className="text-muted-foreground">{label}</dt>
-                <dd className={value ? 'font-medium text-foreground' : 'text-muted-foreground'}>
+                <dd className={value ? 'min-w-0 break-words font-medium text-foreground' : 'min-w-0 text-muted-foreground'}>
                   {value || 'Not recorded'}
                 </dd>
               </div>
@@ -217,9 +217,13 @@ export function JudgmentOverviewTab({
             {doc.metadata?.keywords?.length ? (
               <div className="pt-1">
                 <p className="mb-1.5 text-muted-foreground">Keywords</p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex min-w-0 flex-wrap gap-1.5">
                   {doc.metadata.keywords.map((keyword) => (
-                    <Badge key={keyword} variant="default">
+                    <Badge
+                      key={keyword}
+                      variant="default"
+                      className="max-w-full whitespace-normal break-words py-1 text-left leading-snug"
+                    >
                       {keyword}
                     </Badge>
                   ))}
@@ -229,9 +233,13 @@ export function JudgmentOverviewTab({
             {doc.tags.length ? (
               <div className="pt-1">
                 <p className="mb-1.5 text-muted-foreground">Tags</p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex min-w-0 flex-wrap gap-1.5">
                   {doc.tags.map((tag) => (
-                    <Badge key={tag.id} variant="default">
+                    <Badge
+                      key={tag.id}
+                      variant="default"
+                      className="max-w-full whitespace-normal break-words py-1 text-left leading-snug"
+                    >
                       {tag.name}
                     </Badge>
                   ))}
@@ -289,22 +297,22 @@ export function JudgmentOverviewTab({
             <CardTitle>Quick actions</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-2">
-            <Button variant="outline" size="sm" className="justify-start" asChild>
+            <Button variant="outline" size="pill-sm" className="justify-start" asChild>
               <Link to={`/judgments/${doc.id}?tab=document&page=1`}>
                 <FileText /> Open PDF viewer
               </Link>
             </Button>
-            <Button variant="outline" size="sm" className="justify-start" asChild>
+            <Button variant="outline" size="pill-sm" className="justify-start" asChild>
               <Link to={`/judgments/${doc.id}?tab=passages`}>
                 <Layers /> Inspect passages
               </Link>
             </Button>
-            <Button variant="outline" size="sm" className="justify-start" asChild>
+            <Button variant="outline" size="pill-sm" className="justify-start" asChild>
               <Link to={`/assistant/new?documentId=${doc.id}`}>
                 <BookOpen /> Ask a question
               </Link>
             </Button>
-            <Button variant="outline" size="sm" className="justify-start" asChild>
+            <Button variant="outline" size="pill-sm" className="justify-start" asChild>
               <Link to={`/analysis/compare?documentId=${doc.id}`}>
                 <GitCompareArrows /> Compare with another judgment
               </Link>

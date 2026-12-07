@@ -67,7 +67,7 @@ export function LoginPage() {
       footer={
         <>
           New here?{' '}
-          <Link className="font-medium text-primary hover:underline" to="/auth/register">
+          <Link className="font-medium text-[var(--color-link)] hover:underline" to="/auth/register">
             Create an account
           </Link>
         </>
@@ -82,11 +82,11 @@ export function LoginPage() {
           <Input id="password" type="password" autoComplete="current-password" {...register('password')} />
         </Field>
         <div className="flex justify-end">
-          <Link to="/auth/forgot-password" className="text-[12px] font-medium text-primary hover:underline">
+          <Link to="/auth/forgot-password" className="text-[12px] font-medium text-[var(--color-link)] hover:underline">
             Forgot password?
           </Link>
         </div>
-        <Button type="submit" className="h-9.5 w-full" loading={isSubmitting}>
+        <Button type="submit" size="pill-lg" className="w-full" loading={isSubmitting}>
           Sign in <ArrowRight />
         </Button>
       </form>
@@ -161,7 +161,7 @@ export function RegisterPage() {
       footer={
         <>
           Already have an account?{' '}
-          <Link className="font-medium text-primary hover:underline" to="/auth/login">
+          <Link className="font-medium text-[var(--color-link)] hover:underline" to="/auth/login">
             Sign in
           </Link>
         </>
@@ -186,7 +186,7 @@ export function RegisterPage() {
         <Field label="Confirm password" htmlFor="confirmPassword" error={errors.confirmPassword?.message}>
           <Input id="confirmPassword" type="password" autoComplete="new-password" {...register('confirmPassword')} />
         </Field>
-        <Button type="submit" className="h-9.5 w-full" loading={isSubmitting}>
+        <Button type="submit" size="pill-lg" className="w-full" loading={isSubmitting}>
           Create account
         </Button>
       </form>
@@ -253,7 +253,7 @@ export function TwoFactorPage() {
           : 'Enter the code from your authenticator app to finish signing in.'
       }
       footer={
-        <Link className="font-medium text-primary hover:underline" to="/auth/login">
+        <Link className="font-medium text-[var(--color-link)] hover:underline" to="/auth/login">
           Use a different account
         </Link>
       }
@@ -285,12 +285,12 @@ export function TwoFactorPage() {
               onChange={(event) => setCode(event.target.value)}
             />
           </Field>
-          <Button type="submit" className="h-9.5 w-full" loading={submitting} disabled={code.trim().length < 6}>
+          <Button type="submit" size="pill-lg" className="w-full" loading={submitting} disabled={code.trim().length < 6}>
             Verify and sign in <ArrowRight />
           </Button>
           <button
             type="button"
-            className="w-full text-center text-[12px] font-medium text-primary hover:underline"
+            className="w-full text-center text-[12px] font-medium text-[var(--color-link)] hover:underline"
             onClick={() => {
               setUseRecoveryCode((current) => !current);
               setCode('');
@@ -340,7 +340,7 @@ export function OAuthCallbackPage() {
           <Alert variant="danger" title="Sign-in could not be completed">
             {error}
           </Alert>
-          <Button asChild variant="outline" className="w-full">
+          <Button asChild variant="outline" size="pill" className="w-full">
             <Link to="/auth/login">Back to sign in</Link>
           </Button>
         </div>

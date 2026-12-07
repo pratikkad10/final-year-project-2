@@ -6,7 +6,6 @@ import { notify } from '@/lib/notify';
 import { api } from '@/lib/api';
 import { truncate } from '@/lib/utils';
 import type { CitationItem, ProjectSummary } from '@/types/api';
-import { Badge } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/overlays';
@@ -37,7 +36,7 @@ export function CitationList({ citations }: { citations: CitationItem[] }) {
           return (
             <div
               key={`${citation.chunkId ?? citation.documentId}-${rank}`}
-              className="rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/35"
+              className="rounded-2xl border border-border/80 bg-card p-3.5 transition-all hover:border-border hover:shadow-xs"
             >
               <div className="flex items-start justify-between gap-2">
                 <button
@@ -45,8 +44,8 @@ export function CitationList({ citations }: { citations: CitationItem[] }) {
                   onClick={() => openCitation(navigate, citation)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-foreground hover:text-primary">
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-accent text-[10.5px] font-semibold text-accent-foreground">
+                  <p className="flex items-center gap-2 text-[12.5px] font-semibold text-foreground hover:text-[var(--color-link)]">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10.5px] font-semibold text-primary-foreground">
                       {rank}
                     </span>
                     <span className="truncate">{citation.documentTitle ?? 'Judgment'}</span>
@@ -76,14 +75,9 @@ export function CitationList({ citations }: { citations: CitationItem[] }) {
                   </Button>
                 </div>
               </div>
-              <p className="mt-2 line-clamp-3 border-l-2 border-primary/35 pl-2.5 text-[12px] leading-relaxed text-muted-foreground">
+              <p className="mt-2 line-clamp-3 border-l-2 border-[var(--color-brand-sky)]/50 pl-2.5 text-[12px] leading-relaxed text-muted-foreground">
                 {truncate(citation.excerpt, 240)}
               </p>
-              {citation.verified ? (
-                <Badge variant="success" dot className="mt-2">
-                  Verified passage
-                </Badge>
-              ) : null}
             </div>
           );
         })}
@@ -129,7 +123,7 @@ export function SaveCitationDialog({ citation, onClose }: { citation: CitationIt
           title="Save verified citation"
           description="Saves this exact quote and page reference directly from your judgment."
         />
-        <div className="rounded-md border border-border bg-muted/40 p-3">
+        <div className="rounded-2xl border border-border/80 bg-muted/40 p-3.5">
           <p className="text-[12px] font-medium">{citation.documentTitle ?? 'Judgment'}</p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             Page {citation.pageNumber ?? 'n/a'}

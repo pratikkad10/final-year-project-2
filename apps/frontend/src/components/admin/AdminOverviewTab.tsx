@@ -68,7 +68,7 @@ export function AdminOverviewTab({
               <Skeleton className="h-28 w-full rounded-lg" />
             ) : healthData ? (
               <>
-                <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+                <div className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border/80">
                   {[
                     ['Database', healthData.database.ok],
                     ['Redis / queue', healthData.redis.ok],
@@ -77,9 +77,13 @@ export function AdminOverviewTab({
                   ].map(([label, ok]) => (
                     <div key={String(label)} className="flex items-center justify-between px-3.5 py-2.5 text-[12.5px]">
                       <span className="font-medium text-foreground">{label}</span>
-                      <Badge variant={ok ? 'success' : 'danger'} dot>
-                        {ok ? 'Operational' : 'Unavailable'}
-                      </Badge>
+                      {ok ? (
+                        <span className="text-[12px] font-medium text-muted-foreground">Operational</span>
+                      ) : (
+                        <Badge variant="danger" dot>
+                          Unavailable
+                        </Badge>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -116,8 +120,8 @@ export function AdminOverviewTab({
                           {count} ({pct}%)
                         </span>
                       </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+                      <div className="h-2 overflow-hidden rounded-full bg-muted">
+                        <div className="h-full rounded-full bg-[var(--color-brand-sky)] transition-all" style={{ width: `${pct}%` }} />
                       </div>
                     </div>
                   );

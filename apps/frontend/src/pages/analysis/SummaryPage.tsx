@@ -45,7 +45,7 @@ function SummarySectionCard({
   return (
     <section
       id={id}
-      className="min-w-0 scroll-mt-20 rounded-xl border border-border/80 bg-background/40 p-4"
+      className="min-w-0 scroll-mt-20 rounded-2xl border border-border/75 bg-muted/35 p-4.5"
     >
       <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">{title}</h3>
       <div className="break-words text-[13.5px] leading-relaxed text-foreground">{children}</div>
@@ -250,7 +250,7 @@ export function SummaryPage() {
           actions={
             <Button
               variant="outline"
-              size="sm"
+              size="pill-sm"
               onClick={() => navigate(documentId ? `/analysis/compare?documentId=${documentId}` : '/analysis/compare')}
             >
               <GitCompareArrows /> Compare with others
@@ -266,20 +266,15 @@ export function SummaryPage() {
           actions={
             documentId && (data || streaming || cachedQuery.isLoading) ? (
               <>
-                {data ? (
-                  <Badge variant={data.citations.length ? 'success' : 'warning'} dot>
-                    {data.citations.length} verified citations
-                  </Badge>
-                ) : null}
                 {(data?.versionCount ?? 1) > 1 && data?.version ? (
                   <Badge variant="outline">Version {data.version}</Badge>
                 ) : null}
                 {streaming ? (
-                  <Button variant="outline" size="sm" onClick={stopStream}>
+                  <Button variant="outline" size="pill-sm" onClick={stopStream}>
                     <Square /> Stop
                   </Button>
                 ) : (
-                  <Button variant="outline" size="sm" onClick={() => void runSummaryStream(documentId, true)}>
+                  <Button variant="outline" size="pill-sm" onClick={() => void runSummaryStream(documentId, true)}>
                     <RefreshCw /> Refresh summary
                   </Button>
                 )}
@@ -332,8 +327,8 @@ export function SummaryPage() {
           ) : data ? (
             <div className="grid gap-5 xl:grid-cols-[220px_minmax(0,1fr)]">
               <aside className="hidden xl:block">
-                <div className="sticky top-20 rounded-xl border border-border bg-card p-3.5">
-                  <p className="mb-2 px-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                <div className="sticky top-24 rounded-2xl border border-border/80 bg-card p-4 shadow-[0_8px_24px_-14px_rgba(15,23,42,0.08)] dark:shadow-none">
+                  <p className="mb-2 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-subtle-foreground">
                     Brief sections
                   </p>
                   <nav className="space-y-0.5" aria-label="Summary sections">
@@ -341,7 +336,7 @@ export function SummaryPage() {
                       <a
                         key={sec.id}
                         href={`#${sec.id}`}
-                        className="block rounded-md px-2.5 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        className="block rounded-full px-3 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
                       >
                         {sec.label}
                       </a>
@@ -352,9 +347,9 @@ export function SummaryPage() {
 
               <div className="min-w-0 space-y-4">
                 {streaming ? (
-                  <Card className="border-primary/30 bg-accent/40">
-                    <CardContent className="flex items-center gap-2 py-2.5 text-[12.5px] text-foreground">
-                      <Spinner className="size-3.5 text-primary" /> {stageMessage || 'Updating case summary...'}
+                  <Card className="border-border/80 bg-muted/50">
+                    <CardContent className="flex items-center gap-2 py-3 text-[12.5px] text-foreground">
+                      <Spinner className="size-3.5 text-[var(--color-brand-sky)]" /> {stageMessage || 'Updating case summary...'}
                     </CardContent>
                   </Card>
                 ) : null}
@@ -367,10 +362,9 @@ export function SummaryPage() {
                         {previewingVersionId ? <Badge variant="primary">Viewing saved version</Badge> : null}
                       </div>
                       <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                        {streaming ? 'Preparing summary...' : `Prepared ${formatDate(data.generatedAt)}`}
+                        {streaming ? 'Preparing summary...' : `Prepared ${formatDate(data.generatedAt)} · ${data.legalIssues.length} issues`}
                       </p>
                     </div>
-                    <Badge variant="outline">{data.legalIssues.length} issues</Badge>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div id="sum-overview" className="scroll-mt-20">

@@ -101,8 +101,16 @@ export function ManualComparisonMatrix({
         return renderMarkdownOrFallback(item, item.arguments, missingText);
       case 'provisions':
         return item.provisions.length ? (
-          <div className="flex flex-wrap gap-1">
-            {item.provisions.map((prov) => <Badge key={`${item.documentId}-${prov}`} variant="outline">{prov}</Badge>)}
+          <div className="flex min-w-0 flex-wrap gap-1">
+            {item.provisions.map((prov) => (
+              <Badge
+                key={`${item.documentId}-${prov}`}
+                variant="outline"
+                className="max-w-full whitespace-normal break-words py-1 text-left leading-snug"
+              >
+                {prov}
+              </Badge>
+            ))}
           </div>
         ) : <span className="italic text-muted-foreground">None identified</span>;
       case 'reasoning':
@@ -127,19 +135,19 @@ export function ManualComparisonMatrix({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {data.missingSummaryDocumentIds.length > 0 ? (
-              <Button size="sm" variant="outline" loading={generatingDocIds.length > 0} onClick={() => onGenerateMissing(data.missingSummaryDocumentIds)}>
+              <Button size="pill-sm" variant="outline" loading={generatingDocIds.length > 0} onClick={() => onGenerateMissing(data.missingSummaryDocumentIds)}>
                 <Sparkles /> Prepare {data.missingSummaryDocumentIds.length} missing summar{data.missingSummaryDocumentIds.length === 1 ? 'y' : 'ies'}
               </Button>
             ) : null}
-            <Button size="sm" variant="outline" loading={savingSnapshot} onClick={onSaveSnapshot}>
+            <Button size="pill-sm" variant="outline" loading={savingSnapshot} onClick={onSaveSnapshot}>
               <BookmarkPlus /> Save comparison
             </Button>
             {data.savedAiComparisonId ? (
-              <Button size="sm" onClick={() => onOpenSavedAi(data.savedAiComparisonId!)}>
+              <Button size="pill-sm" onClick={() => onOpenSavedAi(data.savedAiComparisonId!)}>
                 <GitCompareArrows /> View detailed comparison
               </Button>
             ) : data.cases.length <= 4 ? (
-              <Button size="sm" loading={aiBusy} onClick={onRunAi}>
+              <Button size="pill-sm" loading={aiBusy} onClick={onRunAi}>
                 <GitCompareArrows /> Detailed comparison
               </Button>
             ) : null}
@@ -169,13 +177,13 @@ export function ManualComparisonMatrix({
       <Card className="overflow-hidden">
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 pb-2">
           <CardTitle>Side-by-side matrix</CardTitle>
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Comparison aspect filter">
+          <div className="flex flex-wrap gap-1 rounded-full bg-muted/75 p-1" role="group" aria-label="Comparison aspect filter">
             {([['ALL', 'All'], ['META', 'Metadata'], ['SUBSTANCE', 'Facts & Issues'], ['HOLDING', 'Reasoning & Holding']] as const).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setGroupFilter(key)}
-                className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${groupFilter === key ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground'}`}
+                className={`rounded-full px-3 py-1 text-[11.5px] font-medium transition-all ${groupFilter === key ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 {label}
               </button>
@@ -188,7 +196,7 @@ export function ManualComparisonMatrix({
               <div key={`m-${row.key}`} className="space-y-2 p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{row.label}</p>
                 {data.cases.map((item) => (
-                  <div key={`m-${item.documentId}-${row.key}`} className="rounded-lg border border-border bg-muted/25 p-3 text-[12px]">
+                  <div key={`m-${item.documentId}-${row.key}`} className="rounded-2xl border border-border/75 bg-muted/35 p-3.5 text-[12px]">
                     <p className="mb-1 text-[11px] font-semibold">{item.title}</p>
                     {renderCell(item, row.key)}
                   </div>
@@ -204,7 +212,7 @@ export function ManualComparisonMatrix({
                   {data.cases.map((item) => (
                     <TableHead key={`h-${item.documentId}`} className="min-w-[220px] max-w-[320px] whitespace-normal align-top">
                       <div className="space-y-1">
-                        <Link to={`/judgments/${item.documentId}?tab=document`} className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-primary hover:underline">
+                        <Link to={`/judgments/${item.documentId}?tab=document`} className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-[var(--color-link)] hover:underline">
                           <span>{item.title}</span><ExternalLink className="size-3 shrink-0" />
                         </Link>
                         {!item.hasSummary ? (

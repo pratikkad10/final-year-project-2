@@ -117,7 +117,7 @@ export function TwoFactorCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+          <span className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground">
             <ShieldCheck className="size-4" />
           </span>
           Two-factor authentication
@@ -135,16 +135,16 @@ export function TwoFactorCard() {
               These single-use codes are shown only once. Each one signs you in if you lose access to your authenticator
               app.
             </Alert>
-            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-border bg-muted/40 p-3 font-mono text-[12px] tracking-wide">
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-muted/40 p-3.5 font-mono text-[12px] tracking-wide">
               {recoveryCodes.map((value) => (
                 <span key={value}>{value}</span>
               ))}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button variant="outline" size="sm" onClick={copyCodes}>
+              <Button variant="outline" size="pill-sm" onClick={copyCodes}>
                 <Copy /> Copy codes
               </Button>
-              <Button size="sm" onClick={() => setRecoveryCodes(null)}>
+              <Button size="pill-sm" onClick={() => setRecoveryCodes(null)}>
                 I have saved these codes
               </Button>
             </div>
@@ -196,11 +196,9 @@ export function TwoFactorCard() {
         ) : status?.enabled ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
-              <Badge variant="success" dot>
-                Enabled
-              </Badge>
+              <span className="font-medium text-foreground">Enabled</span>
               <span className="text-muted-foreground">
-                {status.recoveryCodesRemaining} recovery code{status.recoveryCodesRemaining === 1 ? '' : 's'} remaining
+                · {status.recoveryCodesRemaining} recovery code{status.recoveryCodesRemaining === 1 ? '' : 's'} remaining
                 {status.confirmedAt ? `, active since ${formatDateTime(status.confirmedAt)}` : ''}
               </span>
             </div>
@@ -287,7 +285,7 @@ export function TwoFactorCard() {
               <Badge variant="warning" dot>Not enabled</Badge>
               <span className="text-muted-foreground">Add an authenticator app for stronger account protection.</span>
             </div>
-            <Button size="sm" onClick={() => begin.mutate()} loading={begin.isPending}>
+            <Button size="pill-sm" onClick={() => begin.mutate()} loading={begin.isPending}>
               <ShieldCheck /> Set up two-factor authentication
             </Button>
           </div>
@@ -311,7 +309,7 @@ export function LinkedAccountsCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+          <span className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground">
             <Link2 className="size-4" />
           </span>
           Connected accounts
@@ -319,7 +317,7 @@ export function LinkedAccountsCard() {
         <CardDescription>Sign in quickly using Google or Microsoft instead of a password.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2.5">
-        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+        <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border">
           {PROVIDERS.map((provider) => {
             const isConnected = connected.has(provider.code);
             return (
@@ -331,11 +329,11 @@ export function LinkedAccountsCard() {
                   </p>
                 </div>
                 {isConnected ? (
-                  <Badge variant="success" dot>Connected</Badge>
+                  <span className="text-[12px] font-medium text-muted-foreground">Connected</span>
                 ) : (
                   <Button
                     variant="outline"
-                    size="sm"
+                    size="pill-sm"
                     onClick={() => window.location.assign(oauthStartUrl(provider.id, '/settings'))}
                   >
                     Connect

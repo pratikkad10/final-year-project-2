@@ -154,27 +154,18 @@ export function SettingsPage() {
 
       {/* Account overview strip */}
       <Card>
-        <CardContent className="flex flex-col justify-between gap-4 p-5 md:flex-row md:items-center">
-          <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-[15px] font-semibold text-primary">
+        <CardContent className="flex flex-col justify-between gap-4 p-6 md:flex-row md:items-center">
+          <div className="flex min-w-0 items-center gap-4">
+            <div className="flex size-13 shrink-0 items-center justify-center rounded-full bg-[var(--color-brand-lime)] text-[15px] font-semibold text-[var(--color-brand-lime-foreground)] shadow-xs">
               {initials || 'LR'}
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="truncate text-[15px] font-semibold text-foreground">{user.fullName}</p>
                 <Badge variant="outline">{titleCase(user.role)}</Badge>
-                {user.emailVerified ? (
-                  <Badge variant="success" dot>
-                    Email verified
-                  </Badge>
-                ) : (
+                {!user.emailVerified ? (
                   <Badge variant="warning" dot>
                     Email not verified
-                  </Badge>
-                )}
-                {user.twoFactorEnabled ? (
-                  <Badge variant="success" dot>
-                    Two-factor active
                   </Badge>
                 ) : null}
                 {user.organization ? <Badge variant="default">{user.organization.name}</Badge> : null}
@@ -216,7 +207,7 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+              <span className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground">
                 <UserRound className="size-4" />
               </span>
               Profile
@@ -233,7 +224,7 @@ export function SettingsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <p className="text-[11px] text-muted-foreground">Member since {formatDateTime(user.createdAt)}</p>
               <Button
-                size="sm"
+                size="pill-sm"
                 onClick={() => profile.mutate()}
                 loading={profile.isPending}
                 disabled={fullName.trim().length < 2 || fullName.trim() === user.fullName}
@@ -242,12 +233,12 @@ export function SettingsPage() {
               </Button>
             </div>
             {!user.emailVerified ? (
-              <div className="rounded-lg border border-border border-l-[3px] border-l-amber-500 bg-muted/40 p-3.5 text-[12px] text-foreground">
+              <div className="rounded-xl border border-border border-l-[3px] border-l-amber-500 bg-muted/40 p-3.5 text-[12px] text-foreground">
                 <p className="font-medium">Verify your email to secure your account.</p>
                 <p className="mt-0.5 text-muted-foreground">
                   Verification is required for sensitive actions such as password resets.
                 </p>
-                <Button variant="outline" size="sm" className="mt-2.5" onClick={() => resend.mutate()} loading={resend.isPending}>
+                <Button variant="outline" size="pill-sm" className="mt-2.5" onClick={() => resend.mutate()} loading={resend.isPending}>
                   <MailCheck /> Resend verification email
                 </Button>
                 {verifyInfo ? <p className="mt-2 break-all font-mono text-[10.5px]">{verifyInfo}</p> : null}
@@ -259,7 +250,7 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+              <span className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground">
                 <LockKeyhole className="size-4" />
               </span>
               Password
@@ -301,7 +292,7 @@ export function SettingsPage() {
             <div className="flex items-center justify-between gap-2 pt-1">
               <p className="text-[11px] text-muted-foreground">Changing your password signs out all sessions.</p>
               <Button
-                size="sm"
+                size="pill-sm"
                 onClick={submitPassword}
                 loading={password.isPending}
                 disabled={(user.hasPassword && !passwords.currentPassword) || !passwords.newPassword || !passwords.confirm}
@@ -319,7 +310,7 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+              <span className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground">
                 <Laptop className="size-4" />
               </span>
               Active sessions
@@ -328,9 +319,9 @@ export function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             {sessionsLoading ? (
-              <Skeleton className="h-24 w-full rounded-lg" />
+              <Skeleton className="h-24 w-full rounded-xl" />
             ) : (
-              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+              <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border">
                 {sessions?.items.map((session) => (
                   <li key={session.id} className="flex items-start justify-between gap-3 p-3.5">
                     <div className="min-w-0">
@@ -367,7 +358,7 @@ export function SettingsPage() {
             )}
             <Button
               variant="outline"
-              size="sm"
+              size="pill-sm"
               className="w-full"
               onClick={() => logoutAll.mutate()}
               loading={logoutAll.isPending}
@@ -381,7 +372,7 @@ export function SettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+                <span className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground">
                   {theme === 'dark' ? <Moon className="size-4" /> : <Sun className="size-4" />}
                 </span>
                 Appearance

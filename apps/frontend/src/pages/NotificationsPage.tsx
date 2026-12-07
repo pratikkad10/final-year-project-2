@@ -32,7 +32,7 @@ const NOTIFICATION_TYPE: Record<
     label: 'Update',
     variant: 'default',
     icon: Info,
-    toneClass: 'bg-primary/10 text-primary',
+    toneClass: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400',
   },
   SUCCESS: {
     label: 'Completed',
@@ -119,7 +119,7 @@ export function NotificationsPage() {
         actions={
           <Button
             variant="outline"
-            size="sm"
+            size="pill-sm"
             onClick={() => markAll.mutate()}
             loading={markAll.isPending}
             disabled={unreadCount === 0}
@@ -165,14 +165,14 @@ export function NotificationsPage() {
                   <div
                     key={notification.id}
                     className={cn(
-                      'flex items-start justify-between gap-4 p-4 transition-colors hover:bg-muted/25',
-                      isUnread && 'border-l-[3px] border-l-primary bg-primary/[0.03]',
+                      'flex items-start justify-between gap-4 p-4.5 transition-colors hover:bg-muted/35',
+                      isUnread && 'border-l-[3px] border-l-[var(--color-brand-sky)] bg-muted/40',
                     )}
                   >
                     <div className="flex min-w-0 items-start gap-3">
                       <span
                         className={cn(
-                          'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg',
+                          'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl',
                           meta.toneClass,
                         )}
                       >
@@ -185,8 +185,8 @@ export function NotificationsPage() {
                             {meta.label}
                           </Badge>
                           {isUnread ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary">
-                              <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-link)]">
+                              <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--color-brand-sky)]" />
                               Unread
                             </span>
                           ) : null}
@@ -256,7 +256,7 @@ export function NotificationsPage() {
 
       <p className="text-[12px] text-muted-foreground">
         Looking for an old verification email?{' '}
-        <Link to="/settings" className="font-medium text-foreground underline underline-offset-2 hover:text-primary">
+        <Link to="/settings" className="font-medium text-foreground underline underline-offset-2 hover:text-[var(--color-link)]">
           Resend it from Settings
         </Link>
         .

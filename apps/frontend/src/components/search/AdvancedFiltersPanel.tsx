@@ -65,7 +65,7 @@ export function AdvancedFiltersPanel({
   return (
     <div className="space-y-4 border-t border-border/80 pt-4">
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <div className="space-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+        <div className="space-y-2.5 rounded-2xl border border-border/70 bg-muted/35 p-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
             Jurisdiction & Bench
           </p>
@@ -109,7 +109,7 @@ export function AdvancedFiltersPanel({
           </div>
         </div>
 
-        <div className="space-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+        <div className="space-y-2.5 rounded-2xl border border-border/70 bg-muted/35 p-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
             Statute & Match Type
           </p>
@@ -144,7 +144,7 @@ export function AdvancedFiltersPanel({
           </div>
         </div>
 
-        <div className="space-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3.5 md:col-span-2 xl:col-span-1">
+        <div className="space-y-2.5 rounded-2xl border border-border/70 bg-muted/35 p-4 md:col-span-2 xl:col-span-1">
           <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
             Decision Date Range
           </p>
@@ -178,7 +178,7 @@ export function AdvancedFiltersPanel({
       </div>
 
       {(facets?.tags.length ?? 0) > 0 ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/70 bg-muted/15 px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/70 bg-muted/30 px-4 py-2.5">
           <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground">
             <Tags className="size-3.5" /> Tags:
           </span>
@@ -203,7 +203,7 @@ export function AdvancedFiltersPanel({
               <button
                 type="button"
                 onClick={() => onCourtChange('')}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-foreground hover:bg-muted"
               >
                 {court} <X className="size-3" />
               </button>
@@ -212,7 +212,7 @@ export function AdvancedFiltersPanel({
               <button
                 type="button"
                 onClick={() => onJudgeChange('')}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-foreground hover:bg-muted"
               >
                 {judge} <X className="size-3" />
               </button>
@@ -221,7 +221,7 @@ export function AdvancedFiltersPanel({
               <button
                 type="button"
                 onClick={() => onProvisionChange('')}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-foreground hover:bg-muted"
               >
                 {provision} <X className="size-3" />
               </button>
@@ -230,7 +230,7 @@ export function AdvancedFiltersPanel({
           <button
             type="button"
             onClick={onReset}
-            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+            className="inline-flex items-center gap-1 font-medium text-[var(--color-link)] hover:underline"
           >
             <RotateCcw className="size-3" /> Reset filters
           </button>

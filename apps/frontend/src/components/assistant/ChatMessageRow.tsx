@@ -42,8 +42,8 @@ export function ChatMessageRow({
   if (message.role === 'USER') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[82%] rounded-xl border border-primary/15 bg-accent/70 px-4 py-2.5 text-[13.5px] leading-relaxed text-foreground sm:max-w-[70%]">
-          <div className="mb-1 flex items-center justify-end gap-1.5 text-[10.5px] font-medium text-muted-foreground">
+        <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-primary px-4.5 py-3 text-[13.5px] leading-relaxed text-primary-foreground shadow-xs sm:max-w-[70%]">
+          <div className="mb-1 flex items-center justify-end gap-1.5 text-[10.5px] font-medium text-primary-foreground/75">
             <span>You</span>
             <UserRound className="size-3" />
           </div>
@@ -55,10 +55,10 @@ export function ChatMessageRow({
 
   return (
     <div className="flex justify-start">
-      <div className="w-full max-w-3xl rounded-xl border border-border/80 bg-background/45 p-4 sm:p-5">
+      <div className="w-full max-w-3xl rounded-2xl rounded-tl-sm border border-border/80 bg-muted/35 p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex size-6 items-center justify-center rounded-md bg-accent text-accent-foreground">
+            <span className="flex size-7 items-center justify-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
               <Scale className="size-3.5" />
             </span>
             <span className="text-[12.5px] font-semibold text-foreground">Research Assistant</span>
@@ -66,13 +66,9 @@ export function ChatMessageRow({
               <Badge variant="primary" dot>
                 Drafting response
               </Badge>
-            ) : message.evidenceQuality ? (
-              <Badge variant={message.evidenceQuality === 'strong' ? 'success' : 'primary'} dot>
-                {message.evidenceQuality === 'strong'
-                  ? 'Strong evidence'
-                  : message.evidenceQuality === 'moderate'
-                    ? 'Grounded answer'
-                    : 'Limited evidence'}
+            ) : message.evidenceQuality === 'limited' ? (
+              <Badge variant="warning" dot>
+                Limited evidence
               </Badge>
             ) : null}
           </div>
@@ -82,7 +78,7 @@ export function ChatMessageRow({
               <button
                 type="button"
                 onClick={() => void handleCopy()}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
                 aria-label="Copy answer"
               >
                 {copied ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}

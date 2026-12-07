@@ -97,6 +97,7 @@ export function CompareControlsPanel({
         <div className="flex w-full min-w-0 flex-col gap-2 pt-1">
           <Button
             type="button"
+            size="pill"
             className="w-full min-w-0"
             onClick={onRunManual}
             loading={manualLoading}
@@ -112,6 +113,7 @@ export function CompareControlsPanel({
             <Button
               type="button"
               variant="outline"
+              size="pill-sm"
               className="min-w-0 flex-1"
               onClick={onRunAi}
               loading={streaming}
@@ -125,7 +127,8 @@ export function CompareControlsPanel({
               <Button
                 type="button"
                 variant="outline"
-                className="shrink-0 px-3"
+                size="pill-sm"
+                className="shrink-0 px-3.5"
                 onClick={onStopAi}
                 aria-label="Stop comparison"
               >
@@ -151,7 +154,7 @@ export function CompareControlsPanel({
             value={focus}
             onChange={(event) => onFocusChange(event.target.value)}
             placeholder="e.g. standard for anticipatory bail"
-            className="h-8.5 text-[12px]"
+            className="h-9 text-[12px]"
           />
         </div>
 
@@ -160,7 +163,7 @@ export function CompareControlsPanel({
             {selected.map((id) => (
               <span
                 key={`chip-${id}`}
-                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[11px]"
+                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-border/80 bg-muted/55 px-2.5 py-0.5 text-[11px]"
               >
                 <span className="min-w-0 truncate">{titleById.get(id) ?? 'Selected judgment'}</span>
                 <button
@@ -196,7 +199,7 @@ export function CompareControlsPanel({
               {activePoolReady.length >= 2 ? (
                 <button
                   type="button"
-                  className="font-medium text-primary hover:underline disabled:opacity-50"
+                  className="font-medium text-[var(--color-link)] hover:underline disabled:opacity-50"
                   disabled={busy || maxReadyIds.every((id) => selected.includes(id))}
                   onClick={() => onChange(Array.from(new Set([...selected, ...maxReadyIds])).slice(0, 10))}
                 >

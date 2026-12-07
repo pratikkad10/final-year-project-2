@@ -35,6 +35,21 @@ export interface NavGroup {
   items: NavItem[];
 }
 
+export interface TopSection {
+  label: string;
+  to: string;
+  matchPrefix: string;
+}
+
+export const TOP_SECTIONS: TopSection[] = [
+  { label: 'Dashboard', to: '/', matchPrefix: '/' },
+  { label: 'Library', to: '/judgments', matchPrefix: '/judgments' },
+  { label: 'Search', to: '/search', matchPrefix: '/search' },
+  { label: 'Assistant', to: '/assistant/new', matchPrefix: '/assistant' },
+  { label: 'Analysis', to: '/analysis/summary', matchPrefix: '/analysis' },
+  { label: 'Workspace', to: '/workspace/projects', matchPrefix: '/workspace' },
+];
+
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Overview',

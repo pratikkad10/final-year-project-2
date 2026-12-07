@@ -11,7 +11,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return (
     <div
       className={cn(
-        'min-w-0 rounded-xl border border-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(16,24,40,0.03)]',
+        'min-w-0 rounded-2xl border border-border/80 bg-card text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.03),0_10px_28px_-16px_rgba(15,23,42,0.08)] transition-shadow duration-150 dark:shadow-none',
         className,
       )}
       {...props}
@@ -20,11 +20,11 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 }
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex flex-col gap-1 border-b border-border/80 px-5 py-4', className)} {...props} />;
+  return <div className={cn('flex flex-col gap-1 border-b border-border/60 px-6 py-4', className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-[14px] font-semibold tracking-tight text-foreground', className)} {...props} />;
+  return <h3 className={cn('text-[15px] font-semibold tracking-tight text-foreground', className)} {...props} />;
 }
 
 export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
@@ -32,11 +32,11 @@ export function CardDescription({ className, ...props }: React.HTMLAttributes<HT
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('px-5 py-4', className)} {...props} />;
+  return <div className={cn('min-w-0 px-6 py-5', className)} {...props} />;
 }
 
 export function CardFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex items-center gap-2 border-t border-border/80 px-5 py-3.5', className)} {...props} />;
+  return <div className={cn('flex items-center gap-2 border-t border-border/60 px-6 py-3.5', className)} {...props} />;
 }
 
 const badgeVariants = cva(
@@ -118,7 +118,7 @@ export function StatusBadge({
 }
 
 export function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('animate-pulse rounded-md bg-muted', className)} {...props} />;
+  return <div className={cn('animate-pulse rounded-xl bg-muted', className)} {...props} />;
 }
 
 export function Separator({ className, orientation = 'horizontal' }: { className?: string; orientation?: 'horizontal' | 'vertical' }) {
@@ -131,17 +131,31 @@ export function Separator({ className, orientation = 'horizontal' }: { className
   );
 }
 
-export function Progress({ value, className }: { value: number; className?: string }) {
+export function Progress({
+  value,
+  tone = 'primary',
+  className,
+}: {
+  value: number;
+  tone?: 'primary' | 'lime' | 'sky';
+  className?: string;
+}) {
   const clamped = Math.max(0, Math.min(100, value));
+  const indicator =
+    tone === 'lime'
+      ? 'bg-[var(--color-brand-lime)]'
+      : tone === 'sky'
+        ? 'bg-[var(--color-brand-sky)]'
+        : 'bg-primary';
   return (
     <div
       role="progressbar"
       aria-valuenow={clamped}
       aria-valuemin={0}
       aria-valuemax={100}
-      className={cn('h-1.5 w-full overflow-hidden rounded-full bg-muted', className)}
+      className={cn('h-2 w-full overflow-hidden rounded-full bg-muted', className)}
     >
-      <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${clamped}%` }} />
+      <div className={cn('h-full rounded-full transition-all duration-300', indicator)} style={{ width: `${clamped}%` }} />
     </div>
   );
 }
@@ -173,7 +187,7 @@ export function Alert({
     success: 'text-emerald-600 dark:text-emerald-400',
   } as const;
   return (
-    <div className={cn('flex items-start gap-3 rounded-md border px-3.5 py-3 text-sm', styles[variant])} role="alert">
+    <div className={cn('flex items-start gap-3 rounded-xl border px-4 py-3 text-sm', styles[variant])} role="alert">
       <AlertCircle className={cn('mt-0.5 size-4 shrink-0', iconTone[variant])} />
       <div className="min-w-0 flex-1">
         {title ? <p className="font-medium text-foreground">{title}</p> : null}
@@ -200,16 +214,16 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/60 px-6 py-12 text-center',
+        'flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/35 px-6 py-12 text-center',
         className,
       )}
     >
-      <div className="flex size-11 items-center justify-center rounded-xl border border-border bg-muted/60 text-muted-foreground">
+      <div className="flex size-12 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground shadow-xs">
         {icon ?? <Inbox className="size-5" />}
       </div>
-      <h3 className="mt-3.5 text-[14px] font-semibold tracking-tight text-foreground">{title}</h3>
+      <h3 className="mt-4 text-[14.5px] font-semibold tracking-tight text-foreground">{title}</h3>
       {description ? <p className="mt-1.5 max-w-md text-[12.5px] leading-relaxed text-muted-foreground">{description}</p> : null}
-      {action ? <div className="mt-4">{action}</div> : null}
+      {action ? <div className="mt-5">{action}</div> : null}
     </div>
   );
 }
@@ -245,7 +259,7 @@ export function PageHeader({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[22px] font-semibold tracking-tight text-foreground">{title}</h1>
+            <h1 className="text-[22px] font-semibold tracking-tight text-foreground sm:text-[24px]">{title}</h1>
             {meta}
           </div>
           {description ? (

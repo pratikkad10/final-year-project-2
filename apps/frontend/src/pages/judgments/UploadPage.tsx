@@ -113,7 +113,7 @@ export function UploadPage() {
         description="Add court judgment PDFs to your private library for search, structured summaries, and citation-verified answers."
         breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Upload Judgment' }]}
         actions={
-          <Button variant="outline" size="sm" asChild>
+          <Button variant="outline" size="pill-sm" asChild>
             <Link to="/judgments">Back to library</Link>
           </Button>
         }
@@ -147,24 +147,24 @@ export function UploadPage() {
                 if (!upload.isPending) addFiles(event.dataTransfer.files);
               }}
               className={cn(
-                'flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition-colors',
+                'flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-colors',
                 dragging
-                  ? 'border-primary bg-accent/55'
-                  : 'border-border bg-muted/25 hover:border-muted-foreground/40 hover:bg-muted/40',
+                  ? 'border-primary bg-accent/65'
+                  : 'border-border bg-muted/35 hover:border-muted-foreground/40 hover:bg-muted/50',
               )}
             >
-              <div className="flex size-12 items-center justify-center rounded-xl border border-border bg-card text-primary shadow-xs">
+              <div className="flex size-13 items-center justify-center rounded-full bg-[var(--color-brand-lime)] text-[var(--color-brand-lime-foreground)] shadow-xs">
                 <UploadCloud className="size-5" />
               </div>
-              <p className="mt-4 text-[14px] font-semibold text-foreground">Drag and drop judgment PDFs here</p>
+              <p className="mt-4 text-[14.5px] font-semibold text-foreground">Drag and drop judgment PDFs here</p>
               <p className="mt-1 max-w-sm text-[12.5px] text-muted-foreground">
                 Select one or more court judgment files. SHA-256 duplicate checks prevent duplicate uploads automatically.
               </p>
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="pill-sm"
                   disabled={upload.isPending}
                   onClick={() => inputRef.current?.click()}
                 >
@@ -200,21 +200,21 @@ export function UploadPage() {
                 </div>
 
                 {upload.isPending ? (
-                  <div className="rounded-lg border border-border bg-muted/40 p-3">
+                  <div className="rounded-2xl border border-border/80 bg-muted/45 p-3.5">
                     <div className="mb-2 flex items-center justify-between text-[12px]">
                       <span className="flex items-center gap-2 font-medium text-foreground">
-                        <Loader2 className="size-3.5 animate-spin text-primary" /> Uploading and validating PDFs...
+                        <Loader2 className="size-3.5 animate-spin text-[var(--color-brand-sky)]" /> Uploading and validating PDFs...
                       </span>
                       <span className="text-muted-foreground">{quantity(files.length, 'file')}</span>
                     </div>
-                    <Progress value={65} />
+                    <Progress value={65} tone="lime" />
                   </div>
                 ) : null}
 
-                <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+                <ul className="divide-y divide-border/70 rounded-2xl border border-border/80 bg-card">
                   {files.map((item) => (
-                    <li key={item.id} className="flex items-center gap-3 px-3.5 py-2.5">
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    <li key={item.id} className="flex items-center gap-3 px-4 py-3">
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
                         <FileText className="size-4" />
                       </span>
                       <div className="min-w-0 flex-1">
@@ -238,7 +238,7 @@ export function UploadPage() {
                 </ul>
 
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                  <Button size="sm" onClick={() => upload.mutate(files)} loading={upload.isPending}>
+                  <Button size="pill" onClick={() => upload.mutate(files)} loading={upload.isPending}>
                     {upload.isPending ? 'Uploading...' : `Upload and process (${files.length})`}
                   </Button>
                 </div>
@@ -274,7 +274,7 @@ export function UploadPage() {
                               {item.title}
                             </Link>
                           </span>
-                          <Link to={`/judgments/${item.id}`} className="shrink-0 text-[11.5px] font-medium text-primary hover:underline">
+                          <Link to={`/judgments/${item.id}`} className="shrink-0 text-[11.5px] font-medium text-[var(--color-link)] hover:underline">
                             Open
                           </Link>
                         </li>
@@ -292,7 +292,7 @@ export function UploadPage() {
                             <>
                               {' '}
                               is already in your library —{' '}
-                              <Link className="font-medium text-primary underline" to={`/judgments/${item.documentId}`}>
+                              <Link className="font-medium text-[var(--color-link)] underline" to={`/judgments/${item.documentId}`}>
                                 open judgment
                               </Link>
                             </>
@@ -347,7 +347,7 @@ export function UploadPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Sparkles className="size-4 text-primary" /> What happens after upload
+                <Sparkles className="size-4 text-[var(--color-brand-sky)]" /> What happens after upload
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -367,7 +367,7 @@ export function UploadPage() {
                   ],
                 ].map(([title, description], index) => (
                   <li key={title} className="flex gap-3">
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
                       {index + 1}
                     </span>
                     <div>
@@ -383,7 +383,7 @@ export function UploadPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <FileCheck2 className="size-4 text-primary" /> Document preparation checklist
+                <FileCheck2 className="size-4 text-[var(--color-brand-sky)]" /> Document preparation checklist
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2.5 text-[12.5px] text-muted-foreground">

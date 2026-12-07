@@ -226,23 +226,23 @@ export function JudgmentDetailPage() {
         meta={<StatusBadge status={doc.status} />}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+            <Button variant="outline" size="pill-sm" onClick={() => setEditOpen(true)}>
               <Pencil /> Edit metadata
             </Button>
-            <Button variant="outline" size="sm" onClick={() => void download()}>
+            <Button variant="outline" size="pill-sm" onClick={() => void download()}>
               <Download /> PDF
             </Button>
             {doc.status === 'FAILED' || doc.status === 'OCR_REQUIRED' ? (
-              <Button size="sm" onClick={() => retry.mutate()} loading={retry.isPending}>
+              <Button size="pill-sm" onClick={() => retry.mutate()} loading={retry.isPending}>
                 <RotateCcw /> Retry processing
               </Button>
             ) : null}
             {['QUEUED', 'PROCESSING'].includes(doc.status) ? (
-              <Button variant="outline" size="sm" onClick={() => cancel.mutate()} loading={cancel.isPending}>
+              <Button variant="outline" size="pill-sm" onClick={() => cancel.mutate()} loading={cancel.isPending}>
                 <Square /> Cancel
               </Button>
             ) : null}
-            <Button variant="ghost" size="sm" onClick={() => archive.mutate()} loading={archive.isPending}>
+            <Button variant="ghost" size="pill-sm" onClick={() => archive.mutate()} loading={archive.isPending}>
               <Archive /> {doc.status === 'ARCHIVED' ? 'Unarchive' : 'Archive'}
             </Button>
           </>
@@ -348,7 +348,7 @@ export function JudgmentDetailPage() {
                         Selectable text could not be read automatically from this page.
                       </Alert>
                     ) : null}
-                    <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/25 p-4 font-sans text-[13.5px] leading-relaxed text-foreground">
+                    <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-2xl border border-border/80 bg-muted/35 p-5 font-sans text-[13.5px] leading-relaxed text-foreground">
                       {item.text || 'No text extracted from this page.'}
                     </pre>
                   </div>
@@ -373,7 +373,7 @@ export function JudgmentDetailPage() {
             <CardContent className="space-y-2.5">
               {chunks?.items.length ? (
                 chunks.items.map((chunk) => (
-                  <div key={chunk.id} className="rounded-lg border border-border bg-background/40 p-3.5">
+                  <div key={chunk.id} className="rounded-2xl border border-border/80 bg-muted/35 p-4">
                     <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                       <Badge variant="outline">Page {chunk.pageNumber}</Badge>
                       {chunk.paragraphIndex ? <Badge variant="outline">Paragraph {chunk.paragraphIndex}</Badge> : null}
@@ -412,8 +412,8 @@ export function JudgmentDetailPage() {
                 <EmptyState title="No processing jobs" description="Upload the judgment again or retry processing." />
               ) : (
                 doc.jobs.map((job) => (
-                  <div key={job.id} className="rounded-xl border border-border">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+                  <div key={job.id} className="rounded-2xl border border-border/80">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-3">
                       <div className="flex items-center gap-2">
                         <Badge
                           variant={job.status === 'COMPLETED' ? 'success' : job.status === 'FAILED' ? 'danger' : 'warning'}
@@ -461,28 +461,28 @@ export function JudgmentDetailPage() {
         </TabsContent>
       </Tabs>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-border/80 pt-4">
-        <Button variant="outline" size="sm" asChild>
+      <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
+        <Button variant="outline" size="pill-sm" asChild>
           <Link to={`/assistant/new?documentId=${doc.id}`}>
             <BookOpen /> Ask about this judgment
           </Link>
         </Button>
-        <Button variant="outline" size="sm" asChild>
+        <Button variant="outline" size="pill-sm" asChild>
           <Link to={`/analysis/summary?documentId=${doc.id}`}>
             <FileText /> Generate summary
           </Link>
         </Button>
-        <Button variant="outline" size="sm" asChild>
+        <Button variant="outline" size="pill-sm" asChild>
           <Link to={`/analysis/entities?documentId=${doc.id}`}>
             <Users /> Legal entities
           </Link>
         </Button>
-        <Button variant="outline" size="sm" asChild>
+        <Button variant="outline" size="pill-sm" asChild>
           <Link to={`/analysis/timeline?documentId=${doc.id}`}>
             <CalendarClock /> Timeline
           </Link>
         </Button>
-        <Button variant="ghost" size="sm" className="ml-auto text-destructive" onClick={() => setDeleteOpen(true)}>
+        <Button variant="ghost" size="pill-sm" className="ml-auto text-destructive" onClick={() => setDeleteOpen(true)}>
           Delete judgment
         </Button>
       </div>

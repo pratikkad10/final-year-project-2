@@ -85,7 +85,7 @@ export function OAuthButtons({
           type="button"
           onClick={() => start(provider)}
           disabled={isLoading || pending !== null}
-          className="flex h-9.5 w-full items-center justify-center gap-2 rounded-lg border border-border bg-card text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors hover:bg-muted/70 disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex h-10 w-full items-center justify-center gap-2 rounded-full border border-border bg-card text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:bg-muted/70 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {pending === provider.id ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
           {provider.id === 'google' ? <GoogleIcon /> : <MicrosoftIcon />}

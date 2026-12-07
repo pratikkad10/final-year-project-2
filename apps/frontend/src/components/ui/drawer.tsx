@@ -20,11 +20,11 @@ export function DrawerContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-[1.5px] transition-opacity" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-[2px] transition-opacity" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed inset-y-0 z-50 flex w-full max-w-[460px] flex-col border-border bg-card text-card-foreground shadow-2xl outline-none',
-          side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
+          'fixed inset-y-0 z-50 flex w-full max-w-[460px] flex-col border-border/80 bg-card text-card-foreground shadow-[0_24px_48px_-12px_rgba(15,23,42,0.22)] outline-none dark:shadow-none',
+          side === 'right' ? 'right-0 border-l sm:rounded-l-3xl' : 'left-0 border-r sm:rounded-r-3xl',
           className,
         )}
         {...props}
@@ -32,7 +32,7 @@ export function DrawerContent({
         {children}
         {showClose ? (
           <DialogPrimitive.Close
-            className="absolute right-3.5 top-3.5 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="absolute right-3.5 top-3.5 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Close drawer"
           >
             <X className="size-4" />

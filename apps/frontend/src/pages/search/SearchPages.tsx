@@ -296,12 +296,12 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
         breadcrumbs={[{ label: 'Legal Research' }, { label: advanced ? 'Advanced Search' : 'Smart Search' }]}
         actions={
           <>
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="pill-sm" asChild>
               <Link to={advanced ? '/search' : '/search/advanced'}>
                 <SlidersHorizontal /> {advanced ? 'Smart search' : 'Advanced filters'}
               </Link>
             </Button>
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="pill-sm" asChild>
               <Link to="/search/history">
                 <History /> Research history
               </Link>
@@ -311,15 +311,15 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
       />
 
       <Card>
-        <CardContent className="space-y-4 p-4 sm:p-5">
+        <CardContent className="space-y-4 p-5 sm:p-6">
           <form onSubmit={submit} className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 placeholder="Ask a legal question, section, or key phrase..."
-                className="h-11 rounded-xl pl-10 pr-10 text-[13.5px]"
+                className="h-11 rounded-full bg-muted/45 pl-11 pr-10 text-[13.5px] focus-visible:bg-card"
                 aria-label="Legal search query"
               />
               {input ? (
@@ -327,7 +327,7 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                   type="button"
                   onClick={clearQuery}
                   aria-label="Clear search query"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -336,7 +336,7 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
             {!advanced ? (
               <div className="w-full sm:w-[185px]">
                 <Select value={mode} onValueChange={(value) => setMode(value as typeof mode)}>
-                  <SelectTrigger className="h-11 rounded-xl" aria-label="Search mode">
+                  <SelectTrigger className="h-11 rounded-full" aria-label="Search mode">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -347,7 +347,7 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                 </Select>
               </div>
             ) : null}
-            <Button type="submit" className="h-11 rounded-xl px-5" loading={isFetching}>
+            <Button type="submit" size="pill-lg" className="h-11 px-6" loading={isFetching}>
               <Search /> Search
             </Button>
           </form>
@@ -386,8 +386,8 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
         <div className="grid gap-4 lg:grid-cols-12">
           <Card className={recentItems.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'}>
             <CardContent className="p-6">
-              <div className="mb-4 flex items-center gap-2.5">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+              <div className="mb-4 flex items-center gap-3">
+                <span className="flex size-9 items-center justify-center rounded-full bg-[var(--color-brand-lime)] text-[var(--color-brand-lime-foreground)]">
                   <Sparkles className="size-4" />
                 </span>
                 <div>
@@ -406,9 +406,9 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                     key={example}
                     type="button"
                     onClick={() => runQuery(example)}
-                    className="group flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 px-3.5 py-3 text-left text-[12.5px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-card hover:text-foreground"
+                    className="group flex items-start gap-2.5 rounded-2xl border border-border/75 bg-muted/35 px-4 py-3 text-left text-[12.5px] text-muted-foreground transition-all hover:border-border hover:bg-card hover:text-foreground"
                   >
-                    <Search className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70 group-hover:text-primary" />
+                    <Search className="mt-0.5 size-3.5 shrink-0 text-subtle-foreground group-hover:text-[var(--color-link)]" />
                     <span className="leading-snug">{example}</span>
                   </button>
                 ))}
@@ -424,11 +424,11 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                     <Clock className="size-4 text-muted-foreground" />
                     <h2 className="text-[14px] font-semibold text-foreground">Recent searches</h2>
                   </div>
-                  <Link to="/search/history" className="text-[12px] font-medium text-primary hover:underline">
+                  <Link to="/search/history" className="text-[12px] font-medium text-[var(--color-link)] hover:underline">
                     View all
                   </Link>
                 </div>
-                <ul className="divide-y divide-border/80">
+                <ul className="divide-y divide-border/65">
                   {recentItems.map((entry) => (
                     <li key={entry.id}>
                       <button
@@ -437,14 +437,14 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                         className="group flex w-full items-center justify-between gap-3 py-2.5 text-left"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-[12.5px] font-medium text-foreground group-hover:text-primary">
+                          <p className="truncate text-[12.5px] font-medium text-foreground group-hover:text-[var(--color-link)]">
                             {entry.query}
                           </p>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">
                             {searchModeName(entry.mode)} · {entry.resultCount} matches · {relativeTime(entry.createdAt)}
                           </p>
                         </div>
-                        <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground group-hover:text-primary" />
+                        <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
                       </button>
                     </li>
                   ))}
@@ -568,7 +568,7 @@ export function SearchHistoryPage() {
         actions={
           <Button
             variant="outline"
-            size="sm"
+            size="pill-sm"
             onClick={() => setClearConfirmOpen(true)}
             loading={clear.isPending}
             disabled={(data?.items.length ?? 0) === 0}
@@ -580,8 +580,9 @@ export function SearchHistoryPage() {
 
       <Card className="overflow-hidden">
         {(data?.items.length ?? 0) > 0 ? (
-          <div className="flex flex-col gap-2.5 border-b border-border/80 p-4 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-2.5 border-b border-border/65 p-5 sm:flex-row sm:items-center">
             <SearchField
+              pill
               value={filterText}
               onChange={setFilterText}
               placeholder="Filter past searches..."
@@ -659,7 +660,7 @@ export function SearchHistoryPage() {
                       <Link
                         to={`/search?q=${encodeURIComponent(item.query)}`}
                         title={item.query}
-                        className="block truncate font-medium text-foreground hover:text-primary hover:underline"
+                        className="block truncate font-medium text-foreground hover:text-[var(--color-link)] hover:underline"
                       >
                         {item.query}
                       </Link>

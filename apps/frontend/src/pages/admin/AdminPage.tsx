@@ -96,7 +96,7 @@ export function AdminPage() {
         description="Platform-wide metadata, processing jobs, usage activity, audit trail and runtime settings."
         breadcrumbs={[{ label: 'Account' }, { label: 'Admin' }]}
         actions={
-          <Button variant="outline" size="sm" onClick={() => void queryClient.invalidateQueries()}>
+          <Button variant="outline" size="pill-sm" onClick={() => void queryClient.invalidateQueries()}>
             <RefreshCw /> Refresh
           </Button>
         }

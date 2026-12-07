@@ -93,10 +93,10 @@ export function AssistantPage() {
     <div className="space-y-5">
       <PageHeader
         title="Research assistant"
-        description="Ask questions across selected judgments or your entire library. Every citation links directly to the source page."
+        description="Ask questions grounded in your selected judgments. Every citation links directly to the source page."
         breadcrumbs={[{ label: 'Research Assistant' }, { label: 'Chat History' }]}
         actions={
-          <Button size="sm" onClick={() => navigate('/assistant/new')}>
+          <Button size="pill-sm" onClick={() => navigate('/assistant/new')}>
             <Plus /> New conversation
           </Button>
         }
@@ -105,6 +105,7 @@ export function AssistantPage() {
       {(data?.items.length ?? 0) > 0 ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <SearchField
+            pill
             value={search}
             onChange={setSearch}
             placeholder="Search conversations by title or message..."
@@ -126,7 +127,7 @@ export function AssistantPage() {
       ) : (data?.items.length ?? 0) === 0 ? (
         <EmptyState
           title="No conversations yet"
-          description="Start a conversation about a judgment, a group of judgments, or your entire library."
+          description="Select one or more judgments to start a grounded research conversation."
           icon={<MessageSquare className="size-5" />}
           action={
             <Button size="sm" onClick={() => navigate('/assistant/new')}>
@@ -149,7 +150,7 @@ export function AssistantPage() {
           {filteredSessions.map((session) => (
             <Card
               key={session.id}
-              className="group flex items-start justify-between gap-4 p-4 transition-all hover:border-primary/35 hover:shadow-[0_4px_12px_-4px_rgba(23,32,51,0.08)] sm:p-5"
+              className="group flex items-start justify-between gap-4 p-5 transition-all hover:-translate-y-0.5 hover:border-border hover:shadow-[0_14px_30px_-16px_rgba(15,23,42,0.14)]"
             >
               <button
                 type="button"
@@ -157,11 +158,11 @@ export function AssistantPage() {
                 onClick={() => navigate(`/assistant/${session.id}`)}
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="truncate text-[14.5px] font-semibold text-foreground transition-colors group-hover:text-primary">
+                  <p className="truncate text-[14.5px] font-semibold text-foreground transition-colors group-hover:text-[var(--color-link)]">
                     {session.title}
                   </p>
-                  <Badge variant="outline">
-                    {session.documentCount ? quantity(session.documentCount, 'judgment') : 'All judgments'}
+                  <Badge variant={session.documentCount ? 'outline' : 'warning'}>
+                    {session.documentCount ? quantity(session.documentCount, 'judgment') : 'No judgment selected'}
                   </Badge>
                 </div>
                 <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-muted-foreground">
@@ -175,8 +176,8 @@ export function AssistantPage() {
 
               <div className="flex shrink-0 items-center gap-1">
                 <Button
-                  variant="outline"
-                  size="sm"
+                  variant="secondary"
+                  size="pill-sm"
                   className="hidden sm:inline-flex"
                   onClick={() => navigate(`/assistant/${session.id}`)}
                 >
@@ -246,6 +247,8 @@ export function NewConversationPage() {
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [selected, setSelected] = useState<string[]>(documentId ? [documentId] : []);
+  const [selectionWarning, setSelectionWarning] = useState(false);
+  const scopeSectionRef = useRef<HTMLDivElement | null>(null);
 
   const { data: preselected } = useQuery({
     queryKey: ['document', documentId],
@@ -254,26 +257,42 @@ export function NewConversationPage() {
   });
 
   const create = useMutation({
-    mutationFn: () =>
+    mutationFn: (documentIds: string[]) =>
       api<{ id: string }>('/chat/sessions', {
         method: 'POST',
         json: {
           title: title.trim() || undefined,
-          documentIds: selected.length ? selected : undefined,
+          documentIds,
         },
       }),
     onSuccess: (session) => navigate(`/assistant/${session.id}`),
     onError: (err: Error) => notify.error(err),
   });
 
+  const handleSelectionChange = (ids: string[]) => {
+    setSelected(ids);
+    if (ids.length > 0) setSelectionWarning(false);
+  };
+
+  const handleStartConversation = () => {
+    if (selected.length === 0) {
+      setSelectionWarning(true);
+      notify.warning('Select at least one judgment before starting a conversation');
+      scopeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      scopeSectionRef.current?.querySelector('input')?.focus();
+      return;
+    }
+    create.mutate(selected);
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="New conversation"
-        description="Scope your research assistant to specific judgments or leave empty to query your entire library."
+        description="Select one or more judgments from your library to start a grounded research conversation."
         breadcrumbs={[{ label: 'Research Assistant', href: '/assistant' }, { label: 'New Conversation' }]}
         actions={
-          <Button variant="outline" size="sm" asChild>
+          <Button variant="outline" size="pill-sm" asChild>
             <Link to="/assistant">
               <ArrowLeft /> Back to conversations
             </Link>
@@ -302,29 +321,42 @@ export function NewConversationPage() {
               />
             </div>
 
-            <div className="space-y-2">
+            <div ref={scopeSectionRef} className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <p className="text-[13px] font-medium text-foreground">Judgment scope</p>
+                <p className="text-[13px] font-medium text-foreground">
+                  Judgment scope <span className="text-red-500">*</span>
+                </p>
                 {selected.length > 0 ? (
                   <button
                     type="button"
-                    onClick={() => setSelected([])}
-                    className="text-[12px] font-medium text-primary hover:underline"
+                    onClick={() => handleSelectionChange([])}
+                    className="text-[12px] font-medium text-[var(--color-link)] hover:underline"
                   >
-                    Use entire library
+                    Clear selection
                   </button>
                 ) : null}
               </div>
-              <DocumentPicker selected={selected} onChange={setSelected} max={50} />
+              {selectionWarning && selected.length === 0 ? (
+                <Alert variant="warning" title="Judgment selection required">
+                  Select at least one judgment below before starting a conversation.
+                </Alert>
+              ) : null}
+              <DocumentPicker selected={selected} onChange={handleSelectionChange} max={50} />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-              <p className="text-[12px] text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
+              <p
+                className={
+                  selectionWarning && selected.length === 0
+                    ? 'text-[12px] font-medium text-amber-700 dark:text-amber-400'
+                    : 'text-[12px] text-muted-foreground'
+                }
+              >
                 {selected.length === 0
-                  ? 'No judgment selected — questions will search your entire library.'
+                  ? 'Select at least one judgment to start this conversation.'
                   : `${quantity(selected.length, 'judgment')} selected for this conversation.`}
               </p>
-              <Button onClick={() => create.mutate()} loading={create.isPending}>
+              <Button size="pill" onClick={handleStartConversation} loading={create.isPending}>
                 <Plus /> Start conversation
               </Button>
             </div>
@@ -349,10 +381,10 @@ export function NewConversationPage() {
           <Card>
             <CardContent className="space-y-2.5 p-5 text-[12px] text-muted-foreground">
               <p className="flex items-center gap-2 font-semibold text-foreground">
-                <Sparkles className="size-4 text-primary" /> Example legal questions
+                <Sparkles className="size-4 text-[var(--color-brand-sky)]" /> Example legal questions
               </p>
               {STARTER_PROMPTS.map((example) => (
-                <p key={example} className="rounded-lg border border-border/70 bg-muted/35 px-3 py-2 text-foreground/85">
+                <p key={example} className="rounded-2xl border border-border/70 bg-muted/40 px-3.5 py-2.5 text-foreground/85">
                   {example}
                 </p>
               ))}
@@ -497,6 +529,11 @@ export function ChatPage() {
   const send = async (overrideText?: string) => {
     const question = (overrideText ?? input).trim();
     if (question.length < 3 || streaming) return;
+    if (!session || session.documents.length === 0) {
+      notify.warning('Select at least one judgment before asking a question');
+      setDocumentsOpen(true);
+      return;
+    }
     if (!overrideText) setInput('');
     const assistantId = `stream-${Date.now()}`;
     const now = new Date().toISOString();
@@ -528,6 +565,11 @@ export function ChatPage() {
 
   const retry = async (message: LocalChatMessage) => {
     if (streaming) return;
+    if (!session || session.documents.length === 0) {
+      notify.warning('Select at least one judgment before asking a question');
+      setDocumentsOpen(true);
+      return;
+    }
     const assistantId = `retry-${Date.now()}`;
     setMessages((current) => [
       ...current,
@@ -586,12 +628,20 @@ export function ChatPage() {
     );
   }
 
-  const scopeLabel =
-    session.documents.length === 0
-      ? 'All judgments in library'
-      : session.documents.length === 1
-        ? (session.documents[0]?.title ?? '1 selected judgment')
-        : `${session.documents.length} selected judgments`;
+  const hasSelectedDocuments = session.documents.length > 0;
+  const scopeLabel = !hasSelectedDocuments
+    ? 'No judgment selected'
+    : session.documents.length === 1
+      ? (session.documents[0]?.title ?? '1 selected judgment')
+      : `${session.documents.length} selected judgments`;
+
+  const handleSaveDocuments = () => {
+    if (selectedDocs.length === 0) {
+      notify.warning('Select at least one judgment for this conversation');
+      return;
+    }
+    updateDocuments.mutate();
+  };
 
   return (
     <div className="space-y-4">
@@ -618,13 +668,13 @@ export function ChatPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" className="xl:hidden" onClick={() => setRailDrawerOpen(true)}>
+          <Button variant="outline" size="pill-sm" className="xl:hidden" onClick={() => setRailDrawerOpen(true)}>
             <BookOpen /> Scope & sources ({threadCitations.length})
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setDocumentsOpen(true)}>
+          <Button variant="outline" size="pill-sm" onClick={() => setDocumentsOpen(true)}>
             <Settings2 /> Selected judgments
           </Button>
-          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteOpen(true)}>
+          <Button variant="ghost" size="pill-sm" className="text-destructive" onClick={() => setDeleteOpen(true)}>
             <Trash2 /> Delete
           </Button>
         </div>
@@ -632,29 +682,54 @@ export function ChatPage() {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-h-[calc(100vh-14.5rem)] min-w-0 flex-col gap-3">
+          {!hasSelectedDocuments ? (
+            <Alert
+              variant="warning"
+              title="No judgment selected"
+              action={
+                <Button size="pill-sm" variant="outline" onClick={() => setDocumentsOpen(true)}>
+                  Select judgments
+                </Button>
+              }
+            >
+              Select at least one judgment before asking questions in this conversation.
+            </Alert>
+          ) : null}
           <Card className="flex-1 overflow-hidden">
             <div className="scrollbar-thin h-full max-h-[calc(100vh-22rem)] min-h-[360px] space-y-5 overflow-y-auto p-4 sm:p-6">
               {messages.length === 0 ? (
                 <div className="mx-auto max-w-xl py-8 text-center">
-                  <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+                  <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-[var(--color-brand-lime)] text-[var(--color-brand-lime-foreground)]">
                     <MessageSquare className="size-5" />
                   </div>
-                  <h2 className="text-[15px] font-semibold text-foreground">Ask your first legal question</h2>
+                  <h2 className="text-[15.5px] font-semibold text-foreground">
+                    {hasSelectedDocuments ? 'Ask your first legal question' : 'Select a judgment to begin'}
+                  </h2>
                   <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">
-                    Answers draw strictly from your {session.documents.length ? 'selected judgments' : 'judgment library'} and link every claim to verified page citations.
+                    {hasSelectedDocuments
+                      ? 'Answers draw strictly from your selected judgments and link every claim to verified page citations.'
+                      : 'Conversations require at least one selected judgment so every answer is grounded in verified passages.'}
                   </p>
-                  <div className="mt-5 grid gap-2 text-left sm:grid-cols-2">
-                    {STARTER_PROMPTS.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        onClick={() => void send(prompt)}
-                        className="rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-[12px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-card hover:text-foreground"
-                      >
-                        {prompt}
-                      </button>
-                    ))}
-                  </div>
+                  {hasSelectedDocuments ? (
+                    <div className="mt-5 grid gap-2.5 text-left sm:grid-cols-2">
+                      {STARTER_PROMPTS.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          onClick={() => void send(prompt)}
+                          className="rounded-2xl border border-border/75 bg-muted/35 px-4 py-3 text-[12px] text-muted-foreground transition-all hover:border-border hover:bg-card hover:text-foreground"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-5 flex justify-center">
+                      <Button size="pill" onClick={() => setDocumentsOpen(true)}>
+                        <BookOpen /> Select judgments
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 messages.map((message) => (
@@ -678,10 +753,12 @@ export function ChatPage() {
             onStop={stop}
             streaming={streaming}
             scopeSummary={
-              session.documents.length === 0
-                ? 'All judgments'
-                : quantity(session.documents.length, 'judgment')
+              hasSelectedDocuments
+                ? quantity(session.documents.length, 'judgment')
+                : 'Select a judgment'
             }
+            onOpenScope={() => setDocumentsOpen(true)}
+            hasSelection={hasSelectedDocuments}
           />
           <p className="text-center text-[11px] text-muted-foreground">
             For legal research reference only, not legal advice. Always verify cited passages in the judgment PDF.
@@ -719,14 +796,19 @@ export function ChatPage() {
         <DialogContent>
           <DialogHeader
             title="Selected judgments"
-            description="Limit this conversation to specific judgments, or leave empty to include all judgments in your library."
+            description="Select at least one judgment to scope this conversation."
           />
+          {selectedDocs.length === 0 ? (
+            <Alert variant="warning" title="Judgment selection required">
+              Select at least one judgment below before saving or asking questions.
+            </Alert>
+          ) : null}
           <DocumentPicker selected={selectedDocs} onChange={setSelectedDocs} max={50} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setDocumentsOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={() => updateDocuments.mutate()} loading={updateDocuments.isPending}>
+            <Button onClick={handleSaveDocuments} loading={updateDocuments.isPending}>
               Save selection
             </Button>
           </DialogFooter>

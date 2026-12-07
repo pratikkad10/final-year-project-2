@@ -30,8 +30,8 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!this.state.hasError) return this.props.children;
     return (
       <div className="flex min-h-[60vh] items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-xl border border-border bg-card p-6 text-center shadow-[0_1px_3px_rgba(16,24,40,0.04)]">
-          <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-red-500/10 text-red-600 dark:text-red-400">
+        <div className="w-full max-w-md rounded-2xl border border-border/80 bg-card p-7 text-center shadow-[0_12px_32px_-16px_rgba(15,23,42,0.12)] dark:shadow-none">
+          <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-red-500/10 text-red-600 dark:text-red-400">
             <AlertTriangle className="size-5" />
           </div>
           <h1 className="mt-4 text-[16px] font-semibold text-foreground">This screen didn&apos;t load</h1>
@@ -39,10 +39,10 @@ export class ErrorBoundary extends Component<Props, State> {
             We hit an unexpected problem while drawing this page. Your saved research is safe and nothing was lost.
           </p>
           <div className="mt-5 flex justify-center gap-2">
-            <Button variant="outline" onClick={() => this.setState({ hasError: false })}>
+            <Button variant="outline" size="pill" onClick={() => this.setState({ hasError: false })}>
               Try again
             </Button>
-            <Button onClick={() => window.location.reload()}>Reload page</Button>
+            <Button size="pill" onClick={() => window.location.reload()}>Reload page</Button>
           </div>
         </div>
       </div>
