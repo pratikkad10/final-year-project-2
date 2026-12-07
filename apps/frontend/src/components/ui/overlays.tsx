@@ -20,17 +20,17 @@ export function DialogContent({
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] data-[state=open]:animate-in" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-[1.5px] transition-opacity" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-border bg-card p-5 shadow-xl',
+          'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-[0_20px_50px_-12px_rgba(16,24,40,0.22)] outline-none',
           className,
         )}
         {...props}
       >
         {children}
         <DialogPrimitive.Close
-          className="absolute right-3 top-3 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="absolute right-3.5 top-3.5 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           aria-label="Close dialog"
         >
           <X className="size-4" />
@@ -72,7 +72,7 @@ export function DropdownMenuContent({
         align={align}
         sideOffset={6}
         className={cn(
-          'z-50 min-w-[190px] overflow-hidden rounded-md border border-border bg-card p-1 shadow-lg',
+          'z-50 min-w-[200px] overflow-hidden rounded-lg border border-border bg-card p-1 shadow-[0_12px_32px_-8px_rgba(16,24,40,0.16)]',
           className,
         )}
         {...props}
@@ -91,8 +91,8 @@ export function DropdownMenuItem({
   return (
     <DropdownPrimitive.Item
       className={cn(
-        'flex cursor-pointer select-none items-center gap-2 rounded px-2.5 py-1.5 text-[13px] outline-none data-[highlighted]:bg-muted',
-        destructive && 'text-destructive',
+        'flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium text-foreground outline-none transition-colors data-[highlighted]:bg-muted [&_svg]:size-3.5 [&_svg]:text-muted-foreground',
+        destructive && 'text-destructive [&_svg]:text-destructive',
         className,
       )}
       {...props}
@@ -102,7 +102,7 @@ export function DropdownMenuItem({
 
 export function DropdownMenuLabel({ children }: { children: React.ReactNode }) {
   return (
-    <DropdownPrimitive.Label className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+    <DropdownPrimitive.Label className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
       {children}
     </DropdownPrimitive.Label>
   );
@@ -123,7 +123,7 @@ export function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        'flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-card px-3 text-[13px] text-foreground shadow-sm transition-colors hover:border-border/80 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 [&>span]:min-w-0 [&>span]:truncate',
+        'flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg border border-input bg-card px-3 text-[13px] text-foreground shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors hover:border-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 [&>span]:min-w-0 [&>span]:truncate',
         className,
       )}
       {...props}
@@ -146,7 +146,10 @@ export function SelectContent({
       <SelectPrimitive.Content
         position="popper"
         sideOffset={4}
-        className={cn('z-50 max-h-72 min-w-[8rem] overflow-y-auto rounded-md border border-border bg-card p-1 shadow-lg', className)}
+        className={cn(
+          'z-50 max-h-72 min-w-[8rem] overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-[0_12px_32px_-8px_rgba(16,24,40,0.16)]',
+          className,
+        )}
         {...props}
       >
         <SelectPrimitive.Viewport>{children}</SelectPrimitive.Viewport>
@@ -163,13 +166,13 @@ export function SelectItem({
   return (
     <SelectPrimitive.Item
       className={cn(
-        'relative flex cursor-pointer select-none items-center rounded px-2.5 py-1.5 pr-7 text-[13px] outline-none data-[highlighted]:bg-muted',
+        'relative flex cursor-pointer select-none items-center rounded-md px-2.5 py-1.5 pr-7 text-[12.5px] outline-none transition-colors data-[highlighted]:bg-muted',
         className,
       )}
       {...props}
     >
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-      <SelectPrimitive.ItemIndicator className="absolute right-2">
+      <SelectPrimitive.ItemIndicator className="absolute right-2 text-primary">
         <Check className="size-3.5" />
       </SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
@@ -181,7 +184,7 @@ export const Tabs = TabsPrimitive.Root;
 export function TabsList({ className, ...props }: React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>) {
   return (
     <TabsPrimitive.List
-      className={cn('inline-flex items-center gap-1 rounded-md border border-border bg-card p-1', className)}
+      className={cn('inline-flex items-center gap-1 rounded-lg border border-border bg-muted/60 p-1', className)}
       {...props}
     />
   );
@@ -191,7 +194,7 @@ export function TabsTrigger({ className, ...props }: React.ComponentPropsWithout
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'rounded px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors data-[state=active]:bg-muted data-[state=active]:text-foreground',
+        'rounded-md px-3 py-1.5 text-[12.5px] font-medium text-muted-foreground transition-all data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-[0_1px_2px_rgba(16,24,40,0.06)]',
         className,
       )}
       {...props}
@@ -202,22 +205,33 @@ export function TabsTrigger({ className, ...props }: React.ComponentPropsWithout
 export const TabsContent = TabsPrimitive.Content;
 
 export function TooltipProvider({ children }: { children: React.ReactNode }) {
-  return <TooltipPrimitive.Provider delayDuration={250}>{children}</TooltipPrimitive.Provider>;
+  return <TooltipPrimitive.Provider delayDuration={200}>{children}</TooltipPrimitive.Provider>;
 }
 
-export function Tooltip({ label, children }: { label: string; children: React.ReactNode }) {
+export function Tooltip({
+  label,
+  side = 'top',
+  children,
+}: {
+  label: string;
+  side?: 'top' | 'right' | 'bottom' | 'left';
+  children: React.ReactNode;
+}) {
   return (
-    <TooltipPrimitive.Root>
-      <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-      <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content
-          sideOffset={6}
-          className="z-50 rounded bg-zinc-900 px-2 py-1 text-[11px] text-white dark:bg-zinc-700"
-        >
-          {label}
-        </TooltipPrimitive.Content>
-      </TooltipPrimitive.Portal>
-    </TooltipPrimitive.Root>
+    <TooltipPrimitive.Provider delayDuration={200}>
+      <TooltipPrimitive.Root>
+        <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+        <TooltipPrimitive.Portal>
+          <TooltipPrimitive.Content
+            side={side}
+            sideOffset={8}
+            className="z-50 rounded-md bg-slate-900 px-2.5 py-1 text-[11.5px] font-medium text-white shadow-md dark:bg-slate-700"
+          >
+            {label}
+          </TooltipPrimitive.Content>
+        </TooltipPrimitive.Portal>
+      </TooltipPrimitive.Root>
+    </TooltipPrimitive.Provider>
   );
 }
 

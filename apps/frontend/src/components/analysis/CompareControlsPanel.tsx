@@ -151,7 +151,7 @@ export function CompareControlsPanel({
             value={focus}
             onChange={(event) => onFocusChange(event.target.value)}
             placeholder="e.g. standard for anticipatory bail"
-            className="h-8 text-[12px]"
+            className="h-8.5 text-[12px]"
           />
         </div>
 
@@ -160,7 +160,7 @@ export function CompareControlsPanel({
             {selected.map((id) => (
               <span
                 key={`chip-${id}`}
-                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-border bg-muted/50 px-2 py-0.5 text-[11px]"
+                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[11px]"
               >
                 <span className="min-w-0 truncate">{titleById.get(id) ?? 'Selected judgment'}</span>
                 <button

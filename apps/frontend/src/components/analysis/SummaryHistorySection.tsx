@@ -66,15 +66,15 @@ export function SummaryHistorySection({
             ) : versions.length === 0 ? (
               <p className="text-[12px] text-muted-foreground">No summary versions saved for this judgment yet.</p>
             ) : (
-              <div className="divide-y divide-border rounded-md border border-border">
+              <div className="divide-y divide-border rounded-xl border border-border bg-card">
                 {versions.map((ver) => {
                   const isPreviewing = previewingVersionId === ver.id;
                   return (
                     <div
                       key={ver.id}
                       className={cn(
-                        'flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between',
-                        (isPreviewing || (!previewingVersionId && ver.isActive)) && 'bg-accent/35',
+                        'flex flex-col gap-2.5 p-3.5 transition-colors hover:bg-muted/20 sm:flex-row sm:items-center sm:justify-between',
+                        (isPreviewing || (!previewingVersionId && ver.isActive)) && 'bg-primary/[0.04]',
                       )}
                     >
                       <div className="min-w-0 space-y-1">
@@ -150,15 +150,15 @@ export function SummaryHistorySection({
                 : 'No judgment summaries generated yet. Select a judgment above to generate and store its summary.'}
             </p>
           ) : (
-            <div className="divide-y divide-border rounded-md border border-border">
+            <div className="divide-y divide-border rounded-xl border border-border bg-card">
               {items.map((item) => {
                 const selected = selectedDocumentId === item.documentId;
                 return (
                   <div
                     key={item.id}
                     className={cn(
-                      'flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-start sm:justify-between',
-                      selected && 'bg-accent/35',
+                      'flex flex-col gap-2.5 p-4 transition-colors hover:bg-muted/20 sm:flex-row sm:items-start sm:justify-between',
+                      selected && 'bg-primary/[0.04]',
                     )}
                   >
                     <div className="min-w-0 flex-1 space-y-1">

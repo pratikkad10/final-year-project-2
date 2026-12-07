@@ -4,27 +4,33 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   ArrowUpDown,
+  BookOpen,
   Columns3,
   Download,
   FileText,
+  FolderPlus,
   GitCompareArrows,
   MoreHorizontal,
   Plus,
   RotateCcw,
-  Search,
   Trash2,
+  X,
 } from 'lucide-react';
-import { notify } from '@/lib/notify';
+import { notify, quantity } from '@/lib/notify';
 import { api, apiBlob } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { downloadBlob, formatBytes, formatDate, relativeTime } from '@/lib/utils';
 import type { Collection, DocumentSummary, Paginated, Tag } from '@/types/api';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, Skeleton, StatusBadge } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, PaginationBar } from '@/components/ui/table';
+import { SearchField } from '@/components/ui/input';
+import { PaginationBar, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
   Checkbox,
   ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -53,9 +59,12 @@ export function JudgmentsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [deleteTarget, setDeleteTarget] = useState<{ doc: DocumentSummary; permanent: boolean } | null>(null);
-  const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [collectionDialogOpen, setCollectionDialogOpen] = useState(false);
+  const [targetCollectionId, setTargetCollectionId] = useState('');
 
   const query = params.get('query') ?? '';
+  const [searchDraft, setSearchDraft] = useState(query);
   const court = params.get('court') ?? '';
   const status = params.get('status') ?? 'all';
   const sortBy = params.get('sortBy') ?? 'uploadedAt';
@@ -102,8 +111,8 @@ export function JudgmentsPage() {
   });
 
   const archive = useMutation({
-    mutationFn: ({ id, archive }: { id: string; archive: boolean }) =>
-      api(`/documents/${id}/${archive ? 'archive' : 'unarchive'}`, { method: 'POST' }).then(() => archive),
+    mutationFn: ({ id, archive: shouldArchive }: { id: string; archive: boolean }) =>
+      api(`/documents/${id}/${shouldArchive ? 'archive' : 'unarchive'}`, { method: 'POST' }).then(() => shouldArchive),
     onSuccess: (archived) => {
       notify.success(archived ? 'Judgment archived' : 'Restored from archive');
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
@@ -128,6 +137,23 @@ export function JudgmentsPage() {
     onError: (err: Error) => notify.error(err),
   });
 
+  const addToCollection = useMutation({
+    mutationFn: () =>
+      api(`/collections/${targetCollectionId}/documents`, {
+        method: 'POST',
+        json: { documentIds: selectedIds },
+      }),
+    onSuccess: () => {
+      notify.success(`${quantity(selectedIds.length, 'judgment')} added to collection`);
+      setCollectionDialogOpen(false);
+      setTargetCollectionId('');
+      setSelectedIds([]);
+      void queryClient.invalidateQueries({ queryKey: ['collections'] });
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+    },
+    onError: (err: Error) => notify.error(err),
+  });
+
   const download = async (doc: DocumentSummary) => {
     try {
       const blob = await apiBlob(`/documents/${doc.id}/download`);
@@ -141,17 +167,51 @@ export function JudgmentsPage() {
   const tags = facets?.tags ?? [];
   const collections = collectionsData?.items ?? [];
   const activeCollection = collections.find((item) => item.id === collectionId);
+  const activeTag = tags.find((item) => item.id === tagId);
+
+  const visibleItems = useMemo(() => data?.items ?? [], [data]);
+  const visibleReadyIds = useMemo(
+    () =>
+      visibleItems
+        .filter((doc) => doc.status === 'PROCESSED' || (doc.status === 'ARCHIVED' && Boolean(doc.processedAt)))
+        .map((doc) => doc.id),
+    [visibleItems],
+  );
+  const allVisibleSelected =
+    visibleReadyIds.length > 0 && visibleReadyIds.every((id) => selectedIds.includes(id));
+
+  const toggleAllVisible = (checked: boolean) => {
+    if (checked) {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleReadyIds])).slice(0, 10));
+    } else {
+      const visibleSet = new Set(visibleReadyIds);
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    }
+  };
+
   const activeFilters = useMemo(
     () => [query, court, status !== 'all' ? status : '', tagId, collectionId].filter(Boolean).length,
     [query, court, status, tagId, collectionId],
   );
 
+  const clearAllFilters = () => {
+    setSearchDraft('');
+    setParams({}, { replace: true });
+  };
+
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title="Judgment library"
-        description="Every judgment you upload is private to your account and processed into page-accurate searchable passages."
+        description="Private case repository indexed into page-accurate passages for search, summaries, and grounded Q&A."
         breadcrumbs={[{ label: 'Judgment Library' }, { label: 'All Judgments' }]}
+        meta={
+          data?.pagination.total !== undefined ? (
+            <Badge variant="outline" className="tabular-nums">
+              {quantity(data.pagination.total, 'judgment')}
+            </Badge>
+          ) : null
+        }
         actions={
           <>
             <Button variant="outline" size="sm" asChild>
@@ -161,141 +221,207 @@ export function JudgmentsPage() {
             </Button>
             <Button size="sm" asChild>
               <Link to="/judgments/upload">
-                <Plus /> Upload
+                <Plus /> Upload judgment
               </Link>
             </Button>
           </>
         }
       />
 
-      <Card>
-        <div className="flex flex-col gap-2 border-b border-border p-3 lg:flex-row lg:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              defaultValue={query}
-              key={`search-${query}`}
-              placeholder="Search by case name, number, court, or keyword"
-              className="pl-8"
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') update({ query: (event.target as HTMLInputElement).value });
+      <Card className="overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-border/80 p-4">
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                update({ query: searchDraft.trim() || null });
               }}
-              onBlur={(event) => {
-                if (event.target.value !== query) update({ query: event.target.value });
-              }}
-              aria-label="Search judgments"
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Select value={court || 'all'} onValueChange={(value) => update({ court: value === 'all' ? null : value })}>
-              <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="All courts" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All courts</SelectItem>
-                {courts.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.value} ({item.count})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={status} onValueChange={(value) => update({ status: value === 'all' ? null : value })}>
-              <SelectTrigger className="w-[160px]">
-                <SelectValue placeholder="All statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                {STATUS_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={tagId || 'all'} onValueChange={(value) => update({ tagId: value === 'all' ? null : value })}>
-              <SelectTrigger className="w-[150px]">
-                <SelectValue placeholder="All tags" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All tags</SelectItem>
-                {tags.map((tag) => (
-                  <SelectItem key={tag.id} value={tag.id}>
-                    {tag.name} ({tag.documentCount})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={collectionId || 'all'} onValueChange={(value) => update({ collectionId: value === 'all' ? null : value })}>
-              <SelectTrigger className="w-[170px]" aria-label="Filter by collection">
-                <SelectValue placeholder="All collections" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All collections</SelectItem>
-                {collections.map((collection) => (
-                  <SelectItem key={collection.id} value={collection.id}>
-                    {collection.name} ({collection.documentCount})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={`${sortBy}:${sortDir}`}
-              onValueChange={(value) => {
-                const [nextSort, nextDir] = value.split(':');
-                update({ sortBy: nextSort ?? 'uploadedAt', sortDir: nextDir ?? 'desc' });
-              }}
+              className="flex-1"
             >
-              <SelectTrigger className="w-[170px]">
-                <SelectValue placeholder="Sort" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="uploadedAt:desc">Newest uploaded</SelectItem>
-                <SelectItem value="uploadedAt:asc">Oldest uploaded</SelectItem>
-                <SelectItem value="decisionDate:desc">Newest decision</SelectItem>
-                <SelectItem value="title:asc">Title A to Z</SelectItem>
-              </SelectContent>
-            </Select>
+              <SearchField
+                value={searchDraft}
+                onChange={setSearchDraft}
+                onClear={() => {
+                  if (query) update({ query: null });
+                }}
+                onBlur={() => {
+                  if (searchDraft.trim() !== query) update({ query: searchDraft.trim() || null });
+                }}
+                placeholder="Search by case name, number, court, or keyword..."
+                aria-label="Search judgments"
+              />
+            </form>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={court || 'all'} onValueChange={(value) => update({ court: value === 'all' ? null : value })}>
+                <SelectTrigger className="w-[170px]" aria-label="Filter by court">
+                  <SelectValue placeholder="All courts" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All courts</SelectItem>
+                  {courts.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.value} ({item.count})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select value={status} onValueChange={(value) => update({ status: value === 'all' ? null : value })}>
+                <SelectTrigger className="w-[148px]" aria-label="Filter by status">
+                  <SelectValue placeholder="All statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUS_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select value={tagId || 'all'} onValueChange={(value) => update({ tagId: value === 'all' ? null : value })}>
+                <SelectTrigger className="w-[140px]" aria-label="Filter by tag">
+                  <SelectValue placeholder="All tags" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All tags</SelectItem>
+                  {tags.map((tag) => (
+                    <SelectItem key={tag.id} value={tag.id}>
+                      {tag.name} ({tag.documentCount})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={collectionId || 'all'}
+                onValueChange={(value) => update({ collectionId: value === 'all' ? null : value })}
+              >
+                <SelectTrigger className="w-[160px]" aria-label="Filter by collection">
+                  <SelectValue placeholder="All collections" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All collections</SelectItem>
+                  {collections.map((collection) => (
+                    <SelectItem key={collection.id} value={collection.id}>
+                      {collection.name} ({collection.documentCount})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={`${sortBy}:${sortDir}`}
+                onValueChange={(value) => {
+                  const [nextSort, nextDir] = value.split(':');
+                  update({ sortBy: nextSort ?? 'uploadedAt', sortDir: nextDir ?? 'desc' });
+                }}
+              >
+                <SelectTrigger className="w-[165px]" aria-label="Sort judgments">
+                  <SelectValue placeholder="Sort" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="uploadedAt:desc">Newest uploaded</SelectItem>
+                  <SelectItem value="uploadedAt:asc">Oldest uploaded</SelectItem>
+                  <SelectItem value="decisionDate:desc">Newest decision</SelectItem>
+                  <SelectItem value="title:asc">Title A to Z</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+
+          {activeFilters > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 font-medium text-foreground">Active filters:</span>
+                {query ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchDraft('');
+                      update({ query: null });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                  >
+                    Query: “{query}” <X className="size-3" />
+                  </button>
+                ) : null}
+                {court ? (
+                  <button
+                    type="button"
+                    onClick={() => update({ court: null })}
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                  >
+                    Court: {court} <X className="size-3" />
+                  </button>
+                ) : null}
+                {status !== 'all' ? (
+                  <button
+                    type="button"
+                    onClick={() => update({ status: null })}
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                  >
+                    Status: {STATUS_OPTIONS.find((item) => item.value === status)?.label ?? status} <X className="size-3" />
+                  </button>
+                ) : null}
+                {tagId ? (
+                  <button
+                    type="button"
+                    onClick={() => update({ tagId: null })}
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-foreground hover:bg-muted"
+                  >
+                    Tag: {activeTag?.name ?? 'Selected'} <X className="size-3" />
+                  </button>
+                ) : null}
+                {collectionId ? (
+                  <button
+                    type="button"
+                    onClick={() => update({ collectionId: null })}
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-accent px-2 py-0.5 text-accent-foreground hover:bg-accent/80"
+                  >
+                    Collection: {activeCollection?.name ?? 'Selected'} <X className="size-3" />
+                  </button>
+                ) : null}
+              </div>
+              <button type="button" className="font-medium text-primary hover:underline" onClick={clearAllFilters}>
+                Clear all
+              </button>
+            </div>
+          ) : null}
         </div>
 
-        {activeFilters > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
-            <span className="flex flex-wrap items-center gap-2">
-              <span>
-                {activeFilters} filter{activeFilters === 1 ? '' : 's'} active
-              </span>
-              {collectionId ? (
-                <Badge variant="primary">Collection: {activeCollection?.name ?? 'Selected collection'}</Badge>
-              ) : null}
-            </span>
-            <button type="button" className="text-primary hover:underline" onClick={() => setParams({}, { replace: true })}>
-              Clear filters
-            </button>
-          </div>
-        ) : null}
-
-        {selectedForCompare.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-3 py-2 text-[12px]">
-            <span className="font-medium text-foreground">
-              {selectedForCompare.length} judgment{selectedForCompare.length === 1 ? '' : 's'} selected
+        {selectedIds.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-accent/55 px-4 py-2.5 text-[12.5px]">
+            <span className="font-semibold text-foreground">
+              {quantity(selectedIds.length, 'judgment')} selected
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
-                disabled={selectedForCompare.length < 2 || selectedForCompare.length > 10}
-                onClick={() => navigate(`/analysis/compare?mode=manual&documentIds=${encodeURIComponent(selectedForCompare.join(','))}`)}
+                disabled={selectedIds.length < 2 || selectedIds.length > 10}
+                onClick={() =>
+                  navigate(`/analysis/compare?mode=manual&documentIds=${encodeURIComponent(selectedIds.join(','))}`)
+                }
               >
                 <Columns3 /> Compare side by side
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                disabled={selectedForCompare.length < 2 || selectedForCompare.length > 4}
-                onClick={() => navigate(`/analysis/compare?mode=ai&documentIds=${encodeURIComponent(selectedForCompare.join(','))}`)}
+                disabled={selectedIds.length < 2 || selectedIds.length > 4}
+                onClick={() =>
+                  navigate(`/analysis/compare?mode=ai&documentIds=${encodeURIComponent(selectedIds.join(','))}`)
+                }
               >
                 <GitCompareArrows /> Detailed comparison
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelectedForCompare([])}>
+              {collections.length > 0 ? (
+                <Button size="sm" variant="outline" onClick={() => setCollectionDialogOpen(true)}>
+                  <FolderPlus /> Add to collection
+                </Button>
+              ) : null}
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>
                 Clear
               </Button>
             </div>
@@ -303,22 +429,22 @@ export function JudgmentsPage() {
         ) : null}
 
         {isError ? (
-          <div className="p-4">
+          <div className="p-5">
             <Alert variant="danger" title="Could not load your library">
               {errorText(error)}{' '}
-              <button type="button" className="underline" onClick={() => void refetch()}>
+              <button type="button" className="font-medium underline" onClick={() => void refetch()}>
                 Retry
               </button>
             </Alert>
           </div>
         ) : isLoading ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 6 }).map((_, index) => (
-              <Skeleton key={index} className="h-11 w-full" />
+          <div className="space-y-2.5 p-5">
+            {['j-1', 'j-2', 'j-3', 'j-4', 'j-5', 'j-6'].map((key) => (
+              <Skeleton key={key} className="h-14 w-full" />
             ))}
           </div>
-        ) : (data?.items.length ?? 0) === 0 ? (
-          <div className="p-4">
+        ) : visibleItems.length === 0 ? (
+          <div className="p-5">
             <EmptyState
               title={
                 collectionId && activeFilters === 1
@@ -331,13 +457,13 @@ export function JudgmentsPage() {
                 collectionId && activeFilters === 1
                   ? 'Add judgments to this collection from Collections, or view all judgments in your library.'
                   : activeFilters
-                    ? 'Try a different court, status or search term, or clear the filters.'
+                    ? 'Try adjusting your search query, court, status, or clearing filters.'
                     : 'Upload Indian court judgment PDFs to start searching and asking questions.'
               }
               icon={<FileText className="size-5" />}
               action={
                 activeFilters ? (
-                  <Button variant="outline" size="sm" onClick={() => setParams({}, { replace: true })}>
+                  <Button variant="outline" size="sm" onClick={clearAllFilters}>
                     Clear filters
                   </Button>
                 ) : (
@@ -352,100 +478,131 @@ export function JudgmentsPage() {
           <>
             <Table>
               <TableHeader>
-                <TableRow>
-                  <TableHead className="w-10" />
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-11">
+                    {visibleReadyIds.length > 0 ? (
+                      <Checkbox
+                        checked={allVisibleSelected}
+                        ariaLabel="Select all visible judgments"
+                        onCheckedChange={toggleAllVisible}
+                      />
+                    ) : null}
+                  </TableHead>
                   <TableHead>Judgment</TableHead>
-                  <TableHead>Court</TableHead>
-                  <TableHead>Decision date</TableHead>
-                  <TableHead>Pages</TableHead>
+                  <TableHead className="hidden md:table-cell">Court</TableHead>
+                  <TableHead className="hidden sm:table-cell">Decision date</TableHead>
+                  <TableHead className="hidden lg:table-cell">Pages</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Added</TableHead>
-                  <TableHead className="w-10" />
+                  <TableHead className="hidden xl:table-cell">Added</TableHead>
+                  <TableHead className="w-12 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data?.items.map((doc) => {
+                {visibleItems.map((doc) => {
                   const isReady = doc.status === 'PROCESSED' || (doc.status === 'ARCHIVED' && Boolean(doc.processedAt));
-                  const isChecked = selectedForCompare.includes(doc.id);
+                  const isChecked = selectedIds.includes(doc.id);
                   return (
-                  <TableRow key={doc.id} className="cursor-pointer" onClick={() => navigate(`/judgments/${doc.id}`)}>
-                    <TableCell onClick={(event) => event.stopPropagation()}>
-                      {isReady ? (
-                        <Checkbox
-                          checked={isChecked}
-                          ariaLabel={`Select ${doc.title} for comparison`}
-                          onCheckedChange={(checked) =>
-                            setSelectedForCompare((prev) =>
-                              checked
-                                ? prev.includes(doc.id) || prev.length >= 10
-                                  ? prev
-                                  : [...prev, doc.id]
-                                : prev.filter((item) => item !== doc.id),
-                            )
-                          }
-                        />
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="max-w-[360px]">
-                      <div className="flex items-start gap-2">
-                        <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-foreground">{doc.title}</p>
-                          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-                            {doc.metadata?.caseNumber ? <span>{doc.metadata.caseNumber}</span> : null}
-                            <span>{formatBytes(doc.fileSize)}</span>
-                            {doc.tags.slice(0, 2).map((tag) => (
-                              <Badge key={tag.id} variant="default">
-                                {tag.name}
-                              </Badge>
-                            ))}
-                          </p>
-                          {doc.status === 'FAILED' && doc.processingError ? (
-                            <p className="mt-1 line-clamp-1 text-[11px] text-destructive">{doc.processingError}</p>
-                          ) : null}
+                    <TableRow
+                      key={doc.id}
+                      className="cursor-pointer"
+                      onClick={() => navigate(`/judgments/${doc.id}`)}
+                    >
+                      <TableCell onClick={(event) => event.stopPropagation()}>
+                        {isReady ? (
+                          <Checkbox
+                            checked={isChecked}
+                            ariaLabel={`Select ${doc.title} for comparison`}
+                            onCheckedChange={(checked) =>
+                              setSelectedIds((prev) =>
+                                checked
+                                  ? prev.includes(doc.id) || prev.length >= 10
+                                    ? prev
+                                    : [...prev, doc.id]
+                                  : prev.filter((item) => item !== doc.id),
+                              )
+                            }
+                          />
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="max-w-[380px]">
+                        <div className="flex items-start gap-3">
+                          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/70 text-muted-foreground">
+                            <FileText className="size-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[13.5px] font-semibold text-foreground">{doc.title}</p>
+                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
+                              {doc.metadata?.caseNumber ? <span>{doc.metadata.caseNumber}</span> : null}
+                              <span>{formatBytes(doc.fileSize)}</span>
+                              {doc.metadata?.court ? <span className="md:hidden">· {doc.metadata.court}</span> : null}
+                              {doc.tags.slice(0, 2).map((tag) => (
+                                <Badge key={tag.id} variant="default" className="text-[10.5px]">
+                                  {tag.name}
+                                </Badge>
+                              ))}
+                              {doc.tags.length > 2 ? (
+                                <span className="text-[10.5px] text-muted-foreground">+{doc.tags.length - 2}</span>
+                              ) : null}
+                            </p>
+                            {doc.status === 'FAILED' && doc.processingError ? (
+                              <p className="mt-1 line-clamp-1 text-[11px] text-destructive">{doc.processingError}</p>
+                            ) : null}
+                          </div>
                         </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="max-w-[180px] truncate text-muted-foreground">{doc.metadata?.court ?? '-'}</TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">{formatDate(doc.metadata?.decisionDate)}</TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">{doc.pageCount || '-'}</TableCell>
-                    <TableCell>
-                      {doc.status === 'PROCESSED' ? (
-                        <span className="text-[11.5px] text-muted-foreground">Available</span>
-                      ) : (
-                        <StatusBadge status={doc.status} />
-                      )}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-[11px] text-muted-foreground">{relativeTime(doc.uploadedAt)}</TableCell>
-                    <TableCell onClick={(event) => event.stopPropagation()}>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${doc.title}`}>
-                            <MoreHorizontal />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent>
-                          <DropdownMenuLabel>Judgment actions</DropdownMenuLabel>
-                          <DropdownMenuItem onSelect={() => navigate(`/judgments/${doc.id}`)}>
-                            <FileText /> Open detail
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void download(doc)}>
-                            <Download /> Download PDF
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void archive.mutate({ id: doc.id, archive: doc.status !== 'ARCHIVED' })}>
-                            <Archive /> {doc.status === 'ARCHIVED' ? 'Restore from archive' : 'Archive'}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => navigate(`/judgments/${doc.id}?tab=processing`)}>
-                            <RotateCcw /> Processing history
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem destructive onSelect={() => setDeleteTarget({ doc, permanent: false })}>
-                            <Trash2 /> Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
+                      </TableCell>
+                      <TableCell className="hidden max-w-[190px] truncate text-[12.5px] text-muted-foreground md:table-cell">
+                        {doc.metadata?.court ?? '—'}
+                      </TableCell>
+                      <TableCell className="hidden whitespace-nowrap text-[12.5px] tabular-nums text-muted-foreground sm:table-cell">
+                        {formatDate(doc.metadata?.decisionDate)}
+                      </TableCell>
+                      <TableCell className="hidden tabular-nums text-[12.5px] text-muted-foreground lg:table-cell">
+                        {doc.pageCount || '—'}
+                      </TableCell>
+                      <TableCell>
+                        {doc.status === 'PROCESSED' ? (
+                          <span className="text-[12px] font-medium text-muted-foreground">Available</span>
+                        ) : (
+                          <StatusBadge status={doc.status} />
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden whitespace-nowrap text-[12px] text-muted-foreground xl:table-cell">
+                        {relativeTime(doc.uploadedAt)}
+                      </TableCell>
+                      <TableCell className="text-right" onClick={(event) => event.stopPropagation()}>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${doc.title}`}>
+                              <MoreHorizontal />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent>
+                            <DropdownMenuLabel>Judgment actions</DropdownMenuLabel>
+                            <DropdownMenuItem onSelect={() => navigate(`/judgments/${doc.id}`)}>
+                              <FileText /> Open detail
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => navigate(`/judgments/${doc.id}?tab=document`)}>
+                              <BookOpen /> View PDF
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => void download(doc)}>
+                              <Download /> Download PDF
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() => void archive.mutate({ id: doc.id, archive: doc.status !== 'ARCHIVED' })}
+                            >
+                              <Archive /> {doc.status === 'ARCHIVED' ? 'Restore from archive' : 'Archive'}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => navigate(`/judgments/${doc.id}?tab=processing`)}>
+                              <RotateCcw /> Processing history
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem destructive onSelect={() => setDeleteTarget({ doc, permanent: false })}>
+                              <Trash2 /> Delete
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
               </TableBody>
@@ -459,10 +616,44 @@ export function JudgmentsPage() {
         )}
       </Card>
 
-      <p className="mt-3 flex items-center gap-1 text-[11px] text-muted-foreground">
-        <ArrowUpDown className="size-3" /> Sorted by {sortBy === 'uploadedAt' ? 'upload date' : sortBy === 'decisionDate' ? 'decision date' : 'title'} (
+      <p className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+        <ArrowUpDown className="size-3.5" /> Sorted by{' '}
+        {sortBy === 'uploadedAt' ? 'upload date' : sortBy === 'decisionDate' ? 'decision date' : 'title'} (
         {sortDir === 'desc' ? 'descending' : 'ascending'})
       </p>
+
+      <Dialog open={collectionDialogOpen} onOpenChange={setCollectionDialogOpen}>
+        <DialogContent>
+          <DialogHeader
+            title="Add to collection"
+            description={`Choose a collection for ${quantity(selectedIds.length, 'selected judgment')}.`}
+          />
+          <Select value={targetCollectionId} onValueChange={setTargetCollectionId}>
+            <SelectTrigger aria-label="Choose collection">
+              <SelectValue placeholder="Select a collection..." />
+            </SelectTrigger>
+            <SelectContent>
+              {collections.map((collection) => (
+                <SelectItem key={collection.id} value={collection.id}>
+                  {collection.name} ({collection.documentCount})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCollectionDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => addToCollection.mutate()}
+              loading={addToCollection.isPending}
+              disabled={!targetCollectionId}
+            >
+              Add judgments
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

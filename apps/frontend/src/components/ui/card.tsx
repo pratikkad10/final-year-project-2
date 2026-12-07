@@ -3,23 +3,32 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { AlertCircle, Inbox, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { DocumentStatus } from '@/types/api';
+import { Breadcrumbs, type BreadcrumbItem } from './breadcrumbs';
 
 export { Button } from './button';
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('min-w-0 rounded-lg border border-border bg-card text-card-foreground', className)} {...props} />;
+  return (
+    <div
+      className={cn(
+        'min-w-0 rounded-xl border border-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(16,24,40,0.03)]',
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex flex-col gap-1 border-b border-border px-5 py-3.5', className)} {...props} />;
+  return <div className={cn('flex flex-col gap-1 border-b border-border/80 px-5 py-4', className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-[13px] font-semibold tracking-tight text-foreground', className)} {...props} />;
+  return <h3 className={cn('text-[14px] font-semibold tracking-tight text-foreground', className)} {...props} />;
 }
 
 export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('text-xs text-muted-foreground', className)} {...props} />;
+  return <p className={cn('text-[12.5px] leading-relaxed text-muted-foreground', className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
@@ -27,26 +36,26 @@ export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDi
 }
 
 export function CardFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex items-center gap-2 border-t border-border px-5 py-3', className)} {...props} />;
+  return <div className={cn('flex items-center gap-2 border-t border-border/80 px-5 py-3.5', className)} {...props} />;
 }
 
 const badgeVariants = cva(
-  'inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-1.5 py-[1px] text-[11px] font-medium leading-4 transition-colors',
+  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium leading-4 transition-colors',
   {
     variants: {
       variant: {
         default:
-          'border-border/80 bg-muted/60 text-muted-foreground dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400',
+          'border-border/80 bg-muted/70 text-muted-foreground dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-300',
         primary:
-          'border-border bg-card text-foreground dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-200',
+          'border-border bg-card text-foreground dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-200',
         success:
-          'border-border bg-card text-foreground dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-200',
+          'border-border bg-card text-foreground dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-200',
         warning:
-          'border-border bg-card text-foreground dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-200',
+          'border-border bg-card text-foreground dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-200',
         danger:
-          'border-border bg-card text-red-700 dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-red-400',
+          'border-border bg-card text-red-700 dark:border-slate-800 dark:bg-slate-900/90 dark:text-red-400',
         outline:
-          'border-border bg-transparent text-muted-foreground dark:border-zinc-800 dark:text-zinc-300',
+          'border-border bg-transparent text-muted-foreground dark:border-slate-800 dark:text-slate-300',
       },
     },
     defaultVariants: { variant: 'default' },
@@ -54,12 +63,12 @@ const badgeVariants = cva(
 );
 
 const BADGE_DOT: Record<NonNullable<VariantProps<typeof badgeVariants>['variant']>, string> = {
-  default: 'bg-zinc-400 dark:bg-zinc-500',
-  primary: 'bg-blue-500 dark:bg-blue-400',
-  success: 'bg-emerald-500',
+  default: 'bg-slate-400 dark:bg-slate-500',
+  primary: 'bg-indigo-600 dark:bg-indigo-400',
+  success: 'bg-emerald-600 dark:bg-emerald-400',
   warning: 'bg-amber-500',
-  danger: 'bg-red-500',
-  outline: 'bg-zinc-400 dark:bg-zinc-500',
+  danger: 'bg-red-600 dark:bg-red-400',
+  outline: 'bg-slate-400 dark:bg-slate-500',
 };
 
 export function Badge({
@@ -189,12 +198,17 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn('flex flex-col items-center justify-center rounded-lg border border-dashed border-border px-6 py-12 text-center', className)}>
-      <div className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+    <div
+      className={cn(
+        'flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/60 px-6 py-12 text-center',
+        className,
+      )}
+    >
+      <div className="flex size-11 items-center justify-center rounded-xl border border-border bg-muted/60 text-muted-foreground">
         {icon ?? <Inbox className="size-5" />}
       </div>
-      <h3 className="mt-3 text-sm font-medium text-foreground">{title}</h3>
-      {description ? <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">{description}</p> : null}
+      <h3 className="mt-3.5 text-[14px] font-semibold tracking-tight text-foreground">{title}</h3>
+      {description ? <p className="mt-1.5 max-w-md text-[12.5px] leading-relaxed text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -206,7 +220,7 @@ export function Spinner({ className }: { className?: string }) {
 
 export function LoadingBlock({ label = 'Loading' }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+    <div className="flex items-center justify-center gap-2 py-12 text-[13px] text-muted-foreground">
       <Spinner /> {label}
     </div>
   );
@@ -217,34 +231,26 @@ export function PageHeader({
   description,
   actions,
   breadcrumbs,
+  meta,
 }: {
   title: string;
   description?: string;
   actions?: React.ReactNode;
-  breadcrumbs?: Array<{ label: string; href?: string }>;
+  breadcrumbs?: BreadcrumbItem[];
+  meta?: React.ReactNode;
 }) {
   return (
     <div className="mb-6">
-      {breadcrumbs?.length ? (
-        <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-          {breadcrumbs.map((crumb, index) => (
-            <span key={`${crumb.label}-${index}`} className="flex items-center gap-1">
-              {index > 0 ? <span className="text-border">/</span> : null}
-              {crumb.href ? (
-                <a className="hover:text-foreground" href={crumb.href}>
-                  {crumb.label}
-                </a>
-              ) : (
-                <span>{crumb.label}</span>
-              )}
-            </span>
-          ))}
-        </nav>
-      ) : null}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      {breadcrumbs?.length ? <Breadcrumbs items={breadcrumbs} /> : null}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
-          {description ? <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p> : null}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-[22px] font-semibold tracking-tight text-foreground">{title}</h1>
+            {meta}
+          </div>
+          {description ? (
+            <p className="mt-1 max-w-2xl text-[13.5px] leading-relaxed text-muted-foreground">{description}</p>
+          ) : null}
         </div>
         {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>

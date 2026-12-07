@@ -157,12 +157,12 @@ export function PdfViewer({ url, blob, page, onPageChange, onDownload, highlight
   );
 
   return (
-    <div className="flex min-h-0 flex-col rounded-lg border border-border bg-card">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+    <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(16,24,40,0.03)]">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-3.5 py-2.5">
         <Button variant="outline" size="icon-sm" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous PDF page">
           <ChevronLeft />
         </Button>
-        <span className="min-w-[92px] text-center text-[12px] text-muted-foreground">
+        <span className="min-w-[92px] text-center text-[12px] text-muted-foreground tabular-nums">
           Page
           <input
             type="number"
@@ -211,7 +211,7 @@ export function PdfViewer({ url, blob, page, onPageChange, onDownload, highlight
         </div>
       </div>
 
-      <div ref={wrapRef} className="relative max-h-[70vh] overflow-auto bg-zinc-100 p-3 dark:bg-zinc-950">
+      <div ref={wrapRef} className="relative max-h-[70vh] overflow-auto bg-muted/60 p-4 dark:bg-zinc-950">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Loading judgment

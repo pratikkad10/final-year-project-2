@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -20,7 +20,8 @@ import { errorText } from '@/lib/errors';
 import { cn, relativeTime } from '@/lib/utils';
 import type { Collection, DocumentSummary } from '@/types/api';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, Skeleton, StatusBadge } from '@/components/ui/card';
-import { Field, Input, Textarea } from '@/components/ui/input';
+import { Field, Input, SearchField, Textarea } from '@/components/ui/input';
+import { Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader } from '@/components/ui/drawer';
 import {
   ConfirmDialog,
   Dialog,
@@ -32,11 +33,18 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@/components/ui/overlays';
 import { DocumentPicker } from '@/components/DocumentPicker';
 
 export function CollectionsPage() {
   const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState<'updated' | 'name' | 'count'>('updated');
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -48,7 +56,7 @@ export function CollectionsPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
 
-  const openCollectionModal = (collection: Collection) => {
+  const openCollectionDrawer = (collection: Collection) => {
     setOpenCollection(collection);
     setSelected([]);
   };
@@ -67,14 +75,18 @@ export function CollectionsPage() {
   const { data: detail, isLoading: detailLoading } = useQuery({
     queryKey: ['collections', openCollection?.id],
     queryFn: () =>
-      api<{ id: string; name: string; description: string | null; documents: Array<Pick<DocumentSummary, 'id' | 'title' | 'status' | 'pageCount' | 'uploadedAt'>> }>(
-        `/collections/${openCollection?.id}`,
-      ),
+      api<{
+        id: string;
+        name: string;
+        description: string | null;
+        documents: Array<Pick<DocumentSummary, 'id' | 'title' | 'status' | 'pageCount' | 'uploadedAt'>>;
+      }>(`/collections/${openCollection?.id}`),
     enabled: Boolean(openCollection?.id),
   });
 
   const create = useMutation({
-    mutationFn: () => api('/collections', { method: 'POST', json: { name: name.trim(), description: description.trim() || undefined } }),
+    mutationFn: () =>
+      api('/collections', { method: 'POST', json: { name: name.trim(), description: description.trim() || undefined } }),
     onSuccess: () => {
       notify.success('Collection created');
       setCreateOpen(false);
@@ -111,7 +123,8 @@ export function CollectionsPage() {
   });
 
   const addDocuments = useMutation({
-    mutationFn: () => api(`/collections/${openCollection?.id}/documents`, { method: 'POST', json: { documentIds: selected } }),
+    mutationFn: () =>
+      api(`/collections/${openCollection?.id}/documents`, { method: 'POST', json: { documentIds: selected } }),
     onSuccess: () => {
       const added = selected.length;
       setAddOpen(false);
@@ -134,11 +147,26 @@ export function CollectionsPage() {
     onError: (err: Error) => notify.error(err),
   });
 
+  const filteredCollections = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = (data?.items ?? []).filter(
+      (item) =>
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        (item.description ?? '').toLowerCase().includes(q),
+    );
+    return [...list].sort((a, b) => {
+      if (sortBy === 'name') return a.name.localeCompare(b.name);
+      if (sortBy === 'count') return b.documentCount - a.documentCount;
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
+  }, [data, search, sortBy]);
+
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title="Collections"
-        description="Group judgments by matter, statute or argument. Collections are private to your account."
+        description="Group judgments by matter, statute, or legal doctrine. Collections are private to your account."
         breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Collections' }]}
         actions={
           <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -147,20 +175,47 @@ export function CollectionsPage() {
         }
       />
 
+      {(data?.items.length ?? 0) > 0 ? (
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <SearchField
+            value={search}
+            onChange={setSearch}
+            placeholder="Filter collections by name or description..."
+            containerClassName="w-full sm:max-w-sm"
+            aria-label="Filter collections"
+          />
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] text-muted-foreground">
+              {filteredCollections.length} of {data?.items.length ?? 0}
+            </span>
+            <Select value={sortBy} onValueChange={(value) => setSortBy(value as typeof sortBy)}>
+              <SelectTrigger className="w-[170px]" aria-label="Sort collections">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="updated">Recently updated</SelectItem>
+                <SelectItem value="name">Name A to Z</SelectItem>
+                <SelectItem value="count">Most judgments</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      ) : null}
+
       {isError ? (
         <Alert variant="danger" title="Could not load collections">
           {errorText(error)}{' '}
-          <button type="button" className="underline" onClick={() => void refetch()}>
+          <button type="button" className="font-medium underline" onClick={() => void refetch()}>
             Retry
           </button>
         </Alert>
       ) : isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <Skeleton key={index} className="h-44 rounded-lg" />
+          {['c-1', 'c-2', 'c-3', 'c-4', 'c-5', 'c-6'].map((key) => (
+            <Skeleton key={key} className="h-44 rounded-xl" />
           ))}
         </div>
-      ) : data?.items.length === 0 ? (
+      ) : (data?.items.length ?? 0) === 0 ? (
         <EmptyState
           title="No collections yet"
           description="Create a collection to keep related judgments together for a matter or research question."
@@ -171,28 +226,39 @@ export function CollectionsPage() {
             </Button>
           }
         />
+      ) : filteredCollections.length === 0 ? (
+        <EmptyState
+          title="No matching collections"
+          description={`No collection matched "${search.trim()}".`}
+          icon={<Layers className="size-5" />}
+          action={
+            <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+              Clear search
+            </Button>
+          }
+        />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {data?.items.map((collection) => (
+          {filteredCollections.map((collection) => (
             <Card
               key={collection.id}
-              className="group flex flex-col justify-between transition-colors hover:border-foreground/20"
+              className="group flex flex-col justify-between transition-all duration-150 hover:border-primary/35 hover:shadow-[0_4px_12px_-4px_rgba(23,32,51,0.08)]"
             >
               <div className="p-5 pb-4">
                 <div className="flex items-start justify-between gap-3">
                   <button
                     type="button"
-                    onClick={() => openCollectionModal(collection)}
+                    onClick={() => openCollectionDrawer(collection)}
                     className="flex min-w-0 flex-1 items-start gap-3 text-left"
                   >
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
                       <Folder className="size-4" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <h3 className="truncate text-[14px] font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
+                      <h3 className="truncate text-[14.5px] font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
                         {collection.name}
                       </h3>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      <p className="mt-0.5 text-[11.5px] text-muted-foreground">
                         Updated {relativeTime(collection.updatedAt)}
                       </p>
                     </div>
@@ -205,7 +271,7 @@ export function CollectionsPage() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent>
-                      <DropdownMenuItem onSelect={() => openCollectionModal(collection)}>
+                      <DropdownMenuItem onSelect={() => openCollectionDrawer(collection)}>
                         <FolderOpen /> Open collection
                       </DropdownMenuItem>
                       <DropdownMenuItem onSelect={() => openEditModal(collection)}>
@@ -213,7 +279,7 @@ export function CollectionsPage() {
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         onSelect={() => {
-                          openCollectionModal(collection);
+                          openCollectionDrawer(collection);
                           setAddOpen(true);
                         }}
                       >
@@ -238,18 +304,28 @@ export function CollectionsPage() {
               </div>
 
               <div className="flex items-center justify-between gap-2 border-t border-border/70 px-5 py-3">
-                <Badge variant="default" className="w-fit gap-1.5 font-medium">
+                <Badge variant="default" className="gap-1.5 font-medium">
                   <FileText className="size-3" />
                   {quantity(collection.documentCount, 'judgment')}
                 </Badge>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 gap-1 px-2.5 text-[12px] text-foreground hover:bg-accent"
-                  onClick={() => openCollectionModal(collection)}
-                >
-                  Open <ArrowRight className="size-3.5" />
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-[12px] text-muted-foreground hover:text-foreground"
+                    onClick={() => openEditModal(collection)}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 gap-1 px-2.5 text-[12px] text-foreground hover:bg-accent hover:text-accent-foreground"
+                    onClick={() => openCollectionDrawer(collection)}
+                  >
+                    Open <ArrowRight className="size-3.5" />
+                  </Button>
+                </div>
               </div>
             </Card>
           ))}
@@ -258,10 +334,17 @@ export function CollectionsPage() {
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>
-          <DialogHeader title="New collection" description="A collection can hold any number of judgments from your library." />
+          <DialogHeader
+            title="New collection"
+            description="A collection can hold any number of judgments from your library."
+          />
           <div className="space-y-3">
             <Field label="Name">
-              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Anticipatory bail and financial fraud" />
+              <Input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Anticipatory bail and financial fraud"
+              />
             </Field>
             <Field label="Description (optional)">
               <Textarea rows={3} value={description} onChange={(event) => setDescription(event.target.value)} />
@@ -293,14 +376,18 @@ export function CollectionsPage() {
             <Button variant="outline" onClick={() => setEditTarget(null)}>
               Cancel
             </Button>
-            <Button onClick={() => update.mutate()} loading={update.isPending} disabled={editName.trim().length === 0}>
+            <Button
+              onClick={() => update.mutate()}
+              loading={update.isPending}
+              disabled={editName.trim().length === 0}
+            >
               Save changes
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog
+      <Drawer
         open={Boolean(openCollection)}
         onOpenChange={(open) => {
           if (!open) {
@@ -309,49 +396,79 @@ export function CollectionsPage() {
           }
         }}
       >
-        <DialogContent className="max-w-2xl">
-          <DialogHeader title={openCollection?.name ?? 'Collection'} description={openCollection?.description ?? undefined} />
-          {detailLoading ? (
-            <Skeleton className="h-32" />
-          ) : detail?.documents.length === 0 ? (
-            <EmptyState title="This collection is empty" description="Add judgments from your library." />
-          ) : (
-            <ul className="divide-y divide-border rounded-md border border-border">
-              {detail?.documents.map((doc) => (
-                <li key={doc.id} className="flex items-center gap-2 px-3 py-2">
-                  <div className="min-w-0 flex-1">
-                    <Link
-                      to={`/judgments/${doc.id}`}
-                      title={doc.title}
-                      className="block truncate text-[12.5px] font-medium hover:underline"
-                    >
-                      {doc.title}
-                    </Link>
-                    <p className="text-[11px] text-muted-foreground">{quantity(doc.pageCount, 'page')}</p>
-                  </div>
-                  <StatusBadge status={doc.status} />
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Remove ${doc.title}`}
-                    onClick={() => openCollection && removeDocument.mutate({ collectionId: openCollection.id, documentId: doc.id })}
-                  >
-                    <X />
+        <DrawerContent side="right" className="max-w-lg">
+          <DrawerHeader
+            title={openCollection?.name ?? 'Collection'}
+            description={openCollection?.description ?? 'Judgments grouped in this collection.'}
+          />
+          <DrawerBody className="space-y-3">
+            {detailLoading ? (
+              <div className="space-y-2">
+                {['d-1', 'd-2', 'd-3'].map((key) => (
+                  <Skeleton key={key} className="h-14 w-full" />
+                ))}
+              </div>
+            ) : detail?.documents.length === 0 ? (
+              <EmptyState
+                title="This collection is empty"
+                description="Add judgments from your library to organize them under this collection."
+                action={
+                  <Button size="sm" onClick={() => setAddOpen(true)}>
+                    <Plus /> Add judgments
                   </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAddOpen(true)}>
-              <Plus /> Add judgments
+                }
+              />
+            ) : (
+              <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+                {detail?.documents.map((doc) => (
+                  <li key={doc.id} className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/35">
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        to={`/judgments/${doc.id}`}
+                        title={doc.title}
+                        className="block truncate text-[13px] font-medium text-foreground hover:text-primary hover:underline"
+                      >
+                        {doc.title}
+                      </Link>
+                      <p className="text-[11.5px] text-muted-foreground">{quantity(doc.pageCount, 'page')}</p>
+                    </div>
+                    <StatusBadge status={doc.status} />
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Remove ${doc.title}`}
+                      onClick={() =>
+                        openCollection &&
+                        removeDocument.mutate({ collectionId: openCollection.id, documentId: doc.id })
+                      }
+                    >
+                      <X />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DrawerBody>
+          <DrawerFooter className="justify-between">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-destructive hover:text-destructive"
+              onClick={() => openCollection && setDeleteTarget(openCollection)}
+            >
+              <Trash2 /> Delete
             </Button>
-            <Button variant="outline" asChild>
-              <Link to={`/judgments?collectionId=${openCollection?.id ?? ''}`}>View in library</Link>
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+                <Plus /> Add judgments
+              </Button>
+              <Button size="sm" variant="subtle" asChild>
+                <Link to={`/judgments?collectionId=${openCollection?.id ?? ''}`}>View in library</Link>
+              </Button>
+            </div>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>

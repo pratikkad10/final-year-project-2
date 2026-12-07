@@ -26,32 +26,35 @@ export function CitationList({ citations }: { citations: CitationItem[] }) {
   if (citations.length === 0) return null;
 
   return (
-    <div className="mt-4 border-t border-border pt-3">
-      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+    <div className="mt-4 border-t border-border/80 pt-3.5">
+      <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
         <ShieldCheck className="size-3.5 text-emerald-600" />
         Verified sources ({citations.length})
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2.5 sm:grid-cols-2">
         {citations.map((citation, index) => {
           const rank = citation.rank ?? index + 1;
           return (
-            <div key={`${citation.chunkId}-${rank}`} className="rounded-md border border-border bg-card p-2.5">
+            <div
+              key={`${citation.chunkId ?? citation.documentId}-${rank}`}
+              className="rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/35"
+            >
               <div className="flex items-start justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => openCitation(navigate, citation)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <p className="flex items-center gap-1.5 text-[12px] font-medium text-foreground">
-                    <span className="flex size-4 shrink-0 items-center justify-center rounded bg-accent text-[10px] font-semibold text-accent-foreground">
+                  <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-foreground hover:text-primary">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-accent text-[10.5px] font-semibold text-accent-foreground">
                       {rank}
                     </span>
                     <span className="truncate">{citation.documentTitle ?? 'Judgment'}</span>
                   </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    {citation.court ? `${citation.court}, ` : ''}
+                  <p className="mt-1 text-[11.5px] text-muted-foreground">
+                    {citation.court ? `${citation.court} · ` : ''}
                     {citation.pageNumber ? `Page ${citation.pageNumber}` : 'Page not available'}
-                    {citation.paragraphNumber ? `, Paragraph ${citation.paragraphNumber}` : ''}
+                    {citation.paragraphNumber ? ` · Paragraph ${citation.paragraphNumber}` : ''}
                   </p>
                 </button>
                 <div className="flex shrink-0 gap-1">
@@ -73,7 +76,7 @@ export function CitationList({ citations }: { citations: CitationItem[] }) {
                   </Button>
                 </div>
               </div>
-              <p className="mt-1.5 line-clamp-3 border-l-2 border-border pl-2 text-[11.5px] leading-relaxed text-muted-foreground">
+              <p className="mt-2 line-clamp-3 border-l-2 border-primary/35 pl-2.5 text-[12px] leading-relaxed text-muted-foreground">
                 {truncate(citation.excerpt, 240)}
               </p>
               {citation.verified ? (

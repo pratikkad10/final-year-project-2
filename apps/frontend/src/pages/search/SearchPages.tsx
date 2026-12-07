@@ -2,178 +2,41 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BookOpen,
-  BookmarkPlus,
-  ExternalLink,
-  Filter,
+  ArrowUpRight,
+  Clock,
   History,
-  MessageSquare,
-  RotateCcw,
-  Scale,
   Search,
   ShieldCheck,
-  Square,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { notify } from '@/lib/notify';
 import { api, streamApi } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { formatDate, relativeTime, truncate } from '@/lib/utils';
-import type { CitationItem, SearchHistoryItem, SearchResponse, SearchResult } from '@/types/api';
-import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader, Skeleton, Spinner } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { formatDateTime, relativeTime } from '@/lib/utils';
+import type { CitationItem, Pagination, SearchHistoryItem, SearchResponse, SearchResult } from '@/types/api';
+import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader, Skeleton } from '@/components/ui/card';
+import { Input, SearchField } from '@/components/ui/input';
 import { PaginationBar, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Checkbox, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/overlays';
-import { AnswerMarkdown, cleanAnswerText } from '@/components/AnswerMarkdown';
-import { CitationList, openCitation, SaveCitationDialog } from '@/components/CitationList';
+import { ConfirmDialog, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/overlays';
+import { SaveCitationDialog } from '@/components/CitationList';
+import {
+  extractHighlightTerms,
+  focusedExcerpt,
+  Highlighted,
+  isNaturalLanguageQuestion,
+} from '@/components/search/SearchHelpers';
+import { SearchResultCard } from '@/components/search/SearchResultCard';
+import {
+  INITIAL_ANSWER_STATE,
+  SearchAnswerPanel,
+  type SearchAnswerState,
+} from '@/components/search/SearchAnswerPanel';
+import { AdvancedFiltersPanel } from '@/components/search/AdvancedFiltersPanel';
 
-const HIGHLIGHT_STOPWORDS = new Set([
-  'the', 'and', 'for', 'with', 'about', 'from', 'that', 'this', 'these', 'those',
-  'what', 'which', 'who', 'whom', 'whose', 'when', 'where', 'why', 'how', 'did',
-  'does', 'was', 'were', 'are', 'have', 'has', 'had', 'can', 'could', 'would',
-  'should', 'will', 'shall', 'may', 'might', 'into', 'onto', 'upon', 'under',
-  'over', 'between', 'against', 'through', 'during', 'before', 'after', 'not',
-  'but', 'find', 'show', 'tell', 'give', 'list', 'explain', 'hold', 'held',
-  'court', 'courts', 'case', 'cases', 'judgment', 'judgments', 'order', 'law',
-  'issue', 'issues', 'matter', 'whether', 'regarding', 'respect', 'discuss',
-  'discussing',
-]);
-
-export function extractHighlightTerms(query: string): string[] {
-  const tokens = query.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
-  const filtered = tokens.filter(
-    (token) => !HIGHLIGHT_STOPWORDS.has(token) && (token.length >= 3 || /^\d{2,}$/.test(token)),
-  );
-  if (filtered.length > 0) return Array.from(new Set(filtered)).slice(0, 12);
-  return Array.from(new Set(tokens.filter((token) => token.length >= 3 || /^\d{2,}$/.test(token)))).slice(0, 12);
-}
-
-/** Detects natural-language legal questions that benefit from an automatic RAG answer. */
-export function isNaturalLanguageQuestion(query: string): boolean {
-  const trimmed = query.trim();
-  if (trimmed.length < 3) return false;
-  if (trimmed.endsWith('?')) return true;
-  if (
-    /^(what|why|how|when|where|who|which|explain|summar(?:ise|ize)|compare|tell|did|does|is|are|can|could|would|should|whether|find)\b/i.test(
-      trimmed,
-    )
-  ) {
-    return true;
-  }
-  return trimmed.split(/\s+/).length >= 5;
-}
-
-export function focusedExcerpt(text: string, terms: string[], maxLen = 400): string {
-  if (text.length <= maxLen || terms.length === 0) return truncate(text, maxLen);
-  const lowered = text.toLowerCase();
-  let earliest = -1;
-  for (const term of terms) {
-    const idx = lowered.indexOf(term.toLowerCase());
-    if (idx !== -1 && (earliest === -1 || idx < earliest)) earliest = idx;
-  }
-  if (earliest === -1 || earliest < maxLen - 80) return truncate(text, maxLen);
-  const start = Math.max(0, earliest - Math.floor(maxLen / 3));
-  const alignedStart = start > 0 ? Math.max(start, text.indexOf(' ', start) + 1 || start) : 0;
-  const slice = text.slice(alignedStart, alignedStart + maxLen);
-  const prefix = alignedStart > 0 ? '...' : '';
-  const suffix = alignedStart + maxLen < text.length ? '...' : '';
-  return `${prefix}${slice.trim()}${suffix}`;
-}
-
-export function Highlighted({ text, terms }: { text: string; terms: string[] }) {
-  if (terms.length === 0) return <>{text}</>;
-  const branches = terms.map((term) => {
-    const stemmed = term.length >= 6 && /[bcdfghjklmnpqrtvwxz]s$/i.test(term) ? term.slice(0, -1) : term;
-    const escaped = stemmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return stemmed.length >= 4 ? `${escaped}[a-z0-9]*` : escaped;
-  });
-  const pattern = new RegExp(`(\\b(?:${branches.join('|')})\\b)`, 'gi');
-  const matcher = new RegExp(`^\\b(?:${branches.join('|')})\\b$`, 'i');
-  const parts = text.split(pattern);
-  return (
-    <>
-      {parts.map((part, index) =>
-        matcher.test(part) ? (
-          <mark key={index} className="rounded-sm bg-amber-200/70 px-0.5 text-inherit dark:bg-amber-500/30">
-            {part}
-          </mark>
-        ) : (
-          <span key={index}>{part}</span>
-        ),
-      )}
-    </>
-  );
-}
-
-function ResultCard({ result, terms, onSave }: { result: SearchResult; terms: string[]; onSave: (result: SearchResult) => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const navigate = useNavigate();
-  return (
-    <Card className="p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <Link to={`/judgments/${result.documentId}`} className="text-[13.5px] font-semibold hover:underline">
-            {result.documentTitle}
-          </Link>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] text-muted-foreground">
-            {result.court ? <span>{result.court}</span> : <span>Court not recorded</span>}
-            {result.caseNumber ? <span>| {result.caseNumber}</span> : null}
-            {result.decisionDate ? <span>| Decided {formatDate(result.decisionDate)}</span> : null}
-            <span>| Page {result.pageNumber}</span>
-            {result.paragraphNumber ? <span>| Paragraph {result.paragraphNumber}</span> : null}
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {result.denseRank === 1 || result.keywordRank === 1 || result.phraseRank === 1 ? (
-            <Badge variant="primary" dot>Top match</Badge>
-          ) : null}
-          {result.phraseRank != null ? (
-            <Badge variant="outline">Exact phrase</Badge>
-          ) : result.denseRank !== null ? (
-            <Badge variant="outline">Related meaning</Badge>
-          ) : result.keywordRank !== null ? (
-            <Badge variant="outline">Word match</Badge>
-          ) : null}
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={() => setExpanded((value) => !value)}
-        className="mt-2 block w-full text-left text-[12.5px] leading-relaxed text-muted-foreground hover:text-foreground"
-      >
-        <Highlighted text={expanded ? result.excerpt : focusedExcerpt(result.excerpt, terms, 400)} terms={terms} />
-      </button>
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            openCitation(navigate, {
-              chunkId: result.chunkId,
-              documentId: result.documentId,
-              documentTitle: result.documentTitle,
-              court: result.court,
-              caseNumber: result.caseNumber,
-              decisionDate: result.decisionDate,
-              pageNumber: result.pageNumber,
-              paragraphNumber: result.paragraphNumber,
-              excerpt: result.excerpt,
-            })
-          }
-        >
-          <ExternalLink /> Open page {result.pageNumber}
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => onSave(result)}>
-          <BookmarkPlus /> Save citation
-        </Button>
-        <span className="ml-auto text-[11px] text-muted-foreground">
-          {result.pageCount ? `${result.pageCount} pages` : ''}
-        </span>
-      </div>
-    </Card>
-  );
-}
+export { extractHighlightTerms, focusedExcerpt, Highlighted, isNaturalLanguageQuestion };
 
 const EXAMPLES = [
   'Find judgments discussing anticipatory bail in financial fraud cases',
@@ -181,26 +44,6 @@ const EXAMPLES = [
   'Judgments where circumstantial evidence was held insufficient for conviction',
   'Interpretation of Section 138 of the Negotiable Instruments Act',
 ];
-
-interface SearchAnswerState {
-  status: 'idle' | 'streaming' | 'complete' | 'error';
-  content: string;
-  citations: CitationItem[];
-  insufficientEvidence: boolean;
-  evidenceQuality: string | null;
-  error: string | null;
-  usedDocumentIds: string[];
-}
-
-const INITIAL_ANSWER_STATE: SearchAnswerState = {
-  status: 'idle',
-  content: '',
-  citations: [],
-  insufficientEvidence: false,
-  evidenceQuality: null,
-  error: null,
-  usedDocumentIds: [],
-};
 
 function retrievalModeLabel(retrieval: SearchResponse['retrieval']): string {
   const { denseUsed, keywordUsed, phraseUsed } = retrieval;
@@ -210,6 +53,13 @@ function retrievalModeLabel(retrieval: SearchResponse['retrieval']): string {
   if (phraseUsed) return 'Exact phrase';
   if (keywordUsed) return 'Word match';
   return 'No matches';
+}
+
+function searchModeName(mode: string): string {
+  if (mode === 'hybrid') return 'Best match';
+  if (mode === 'semantic') return 'By meaning';
+  if (mode === 'keyword') return 'Exact wording';
+  return mode;
 }
 
 export function SearchPage({ advanced = false }: { advanced?: boolean }) {
@@ -238,6 +88,13 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
         tags: Array<{ id: string; value: string; count: number }>;
       }>('/search/facets'),
     staleTime: 60_000,
+  });
+
+  const recentHistoryQuery = useQuery({
+    queryKey: ['search', 'history', 'quick'],
+    queryFn: () => api<{ items: SearchHistoryItem[] }>('/search/history?page=1&limit=6'),
+    enabled: !q,
+    staleTime: 30_000,
   });
 
   const filters = useMemo(
@@ -371,16 +228,32 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
 
   const terms = useMemo(() => extractHighlightTerms(q), [q]);
 
-  const submit = (event?: React.FormEvent) => {
-    event?.preventDefault();
-    if (input.trim().length < 2) {
+  const runQuery = (text: string) => {
+    const trimmed = text.trim();
+    if (trimmed.length < 2) {
       notify.error('Enter at least 2 characters');
       return;
     }
+    setInput(trimmed);
     const next = new URLSearchParams(params);
-    next.set('q', input.trim());
+    next.set('q', trimmed);
     next.delete('page');
     setParams(next);
+  };
+
+  const submit = (event?: React.FormEvent) => {
+    event?.preventDefault();
+    runQuery(input);
+  };
+
+  const clearQuery = () => {
+    setInput('');
+    if (q) {
+      const next = new URLSearchParams(params);
+      next.delete('q');
+      next.delete('page');
+      setParams(next);
+    }
   };
 
   const setPageParam = (next: number) => {
@@ -409,60 +282,61 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
     });
   };
 
+  const recentItems = recentHistoryQuery.data?.items ?? [];
+
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title={advanced ? 'Advanced search' : 'Smart search'}
         description={
           advanced
-            ? 'Filter by court, judge, legal provision, tag, and decision date alongside plain-language search.'
-            : 'Search judgments using plain English, legal phrases, or case concepts.'
+            ? 'Combine plain-language legal queries with court, judge, statutory provision, tag, and date range filters.'
+            : 'Search across your judgment library using legal questions, statutory references, or exact phrases.'
         }
         breadcrumbs={[{ label: 'Legal Research' }, { label: advanced ? 'Advanced Search' : 'Smart Search' }]}
         actions={
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/search/history">
-              <History /> Research history
-            </Link>
-          </Button>
+          <>
+            <Button variant="outline" size="sm" asChild>
+              <Link to={advanced ? '/search' : '/search/advanced'}>
+                <SlidersHorizontal /> {advanced ? 'Smart search' : 'Advanced filters'}
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/search/history">
+                <History /> Research history
+              </Link>
+            </Button>
+          </>
         }
       />
 
-      <Card className="mb-4 shadow-sm">
+      <Card>
         <CardContent className="space-y-4 p-4 sm:p-5">
-          <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <form onSubmit={submit} className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
-                placeholder="Ask a legal question, section, or key phrase"
-                className="h-11 rounded-lg pl-10 pr-9 text-[13.5px]"
+                placeholder="Ask a legal question, section, or key phrase..."
+                className="h-11 rounded-xl pl-10 pr-10 text-[13.5px]"
                 aria-label="Legal search query"
               />
               {input ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setInput('');
-                    if (q) {
-                      const next = new URLSearchParams(params);
-                      next.delete('q');
-                      next.delete('page');
-                      setParams(next);
-                    }
-                  }}
+                  onClick={clearQuery}
                   aria-label="Clear search query"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <X className="size-3.5" />
                 </button>
               ) : null}
             </div>
             {!advanced ? (
-              <div className="w-full sm:w-[190px]">
+              <div className="w-full sm:w-[185px]">
                 <Select value={mode} onValueChange={(value) => setMode(value as typeof mode)}>
-                  <SelectTrigger className="h-11 rounded-lg">
+                  <SelectTrigger className="h-11 rounded-xl" aria-label="Search mode">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -473,334 +347,171 @@ export function SearchPage({ advanced = false }: { advanced?: boolean }) {
                 </Select>
               </div>
             ) : null}
-            <Button type="submit" className="h-11 rounded-lg px-5" loading={isFetching}>
+            <Button type="submit" className="h-11 rounded-xl px-5" loading={isFetching}>
               <Search /> Search
             </Button>
           </form>
 
           {advanced ? (
-            <div className="space-y-3 border-t border-border/70 pt-3.5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                <div className="space-y-1">
-                  <label htmlFor="search-mode" className="block text-[11px] font-medium text-muted-foreground">
-                    Match style
-                  </label>
-                  <Select value={mode} onValueChange={(value) => setMode(value as typeof mode)}>
-                    <SelectTrigger id="search-mode">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="hybrid">Best match</SelectItem>
-                      <SelectItem value="semantic">By legal meaning</SelectItem>
-                      <SelectItem value="keyword">Exact wording</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="search-court" className="block text-[11px] font-medium text-muted-foreground">
-                    Court
-                  </label>
-                  <Select value={court || 'all'} onValueChange={(value) => setCourt(value === 'all' ? '' : value)}>
-                    <SelectTrigger id="search-court">
-                      <SelectValue placeholder="Any court" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">Any court</SelectItem>
-                      {(facets?.courts ?? []).map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.value}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="search-judge" className="block text-[11px] font-medium text-muted-foreground">
-                    Judge
-                  </label>
-                  <Select value={judge || 'all'} onValueChange={(value) => setJudge(value === 'all' ? '' : value)}>
-                    <SelectTrigger id="search-judge">
-                      <SelectValue placeholder="Any judge" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">Any judge</SelectItem>
-                      {(facets?.judges ?? []).map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.value}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="search-provision" className="block text-[11px] font-medium text-muted-foreground">
-                    Section / Act
-                  </label>
-                  <Input
-                    id="search-provision"
-                    value={provision}
-                    onChange={(event) => setProvision(event.target.value)}
-                    placeholder="e.g. Section 138 NI Act"
-                    aria-label="Provision filter"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="search-from" className="block text-[11px] font-medium text-muted-foreground">
-                    Decision from
-                  </label>
-                  <Input
-                    id="search-from"
-                    type="date"
-                    value={decisionFrom}
-                    onChange={(event) => setDecisionFrom(event.target.value)}
-                    aria-label="Decision from"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="search-to" className="block text-[11px] font-medium text-muted-foreground">
-                    Decision to
-                  </label>
-                  <Input
-                    id="search-to"
-                    type="date"
-                    value={decisionTo}
-                    onChange={(event) => setDecisionTo(event.target.value)}
-                    aria-label="Decision to"
-                  />
-                </div>
-              </div>
-
-              {court || judge || provision || decisionFrom || decisionTo || tagNames.length > 0 ? (
-                <div className="flex items-center justify-between text-[11.5px] text-muted-foreground">
-                  <span>
-                    {[court, judge, provision, decisionFrom && `From ${decisionFrom}`, decisionTo && `To ${decisionTo}`, ...tagNames]
-                      .filter(Boolean)
-                      .length}{' '}
-                    filter(s) active
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCourt('');
-                      setJudge('');
-                      setProvision('');
-                      setDecisionFrom('');
-                      setDecisionTo('');
-                      setTagNames([]);
-                    }}
-                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                  >
-                    <RotateCcw className="size-3" /> Reset filters
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {advanced && (facets?.tags.length ?? 0) > 0 ? (
-            <div className="flex flex-wrap items-center gap-3 border-t border-border/70 pt-3">
-              <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                <Filter className="size-3" /> Tags:
-              </span>
-              {(facets?.tags ?? []).map((tag) => (
-                <Checkbox
-                  key={tag.id}
-                  label={`${tag.value} (${tag.count})`}
-                  checked={tagNames.includes(tag.value)}
-                  onCheckedChange={(checked) =>
-                    setTagNames((current) => (checked ? [...current, tag.value] : current.filter((name) => name !== tag.value)))
-                  }
-                />
-              ))}
-            </div>
+            <AdvancedFiltersPanel
+              mode={mode}
+              onModeChange={setMode}
+              court={court}
+              onCourtChange={setCourt}
+              judge={judge}
+              onJudgeChange={setJudge}
+              provision={provision}
+              onProvisionChange={setProvision}
+              decisionFrom={decisionFrom}
+              onDecisionFromChange={setDecisionFrom}
+              decisionTo={decisionTo}
+              onDecisionToChange={setDecisionTo}
+              tagNames={tagNames}
+              onTagNamesChange={setTagNames}
+              facets={facets}
+              onReset={() => {
+                setCourt('');
+                setJudge('');
+                setProvision('');
+                setDecisionFrom('');
+                setDecisionTo('');
+                setTagNames([]);
+              }}
+            />
           ) : null}
         </CardContent>
       </Card>
 
       {!q ? (
-        <Card>
-          <CardContent className="p-6 sm:p-8">
-            <div className="mx-auto max-w-2xl text-center">
-              <div className="mx-auto mb-3 flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <Search className="size-5" />
+        <div className="grid gap-4 lg:grid-cols-12">
+          <Card className={recentItems.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'}>
+            <CardContent className="p-6">
+              <div className="mb-4 flex items-center gap-2.5">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                  <Sparkles className="size-4" />
+                </span>
+                <div>
+                  <h2 className="text-[14.5px] font-semibold text-foreground">Search across your judgment library</h2>
+                  <p className="text-[12px] text-muted-foreground">
+                    Hybrid keyword + semantic passage retrieval linked directly to source pages.
+                  </p>
+                </div>
               </div>
-              <h2 className="text-base font-semibold text-foreground">Search across your judgment library</h2>
-              <p className="mt-1 text-[12.5px] text-muted-foreground">
-                Searches only the judgments in your library and links every matching passage directly to its page.
+              <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+                Example legal queries
               </p>
-            </div>
-            <div className="mx-auto mt-6 max-w-3xl">
-              <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Try an example query
-              </p>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 {EXAMPLES.map((example) => (
                   <button
                     key={example}
                     type="button"
-                    onClick={() => {
-                      setInput(example);
-                      const next = new URLSearchParams(params);
-                      next.set('q', example);
-                      setParams(next);
-                    }}
-                    className="group flex items-start gap-2.5 rounded-lg border border-border bg-muted/30 px-3.5 py-2.5 text-left text-[12px] text-muted-foreground transition-colors hover:border-primary/50 hover:bg-card hover:text-foreground"
+                    onClick={() => runQuery(example)}
+                    className="group flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 px-3.5 py-3 text-left text-[12.5px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-card hover:text-foreground"
                   >
                     <Search className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70 group-hover:text-primary" />
                     <span className="leading-snug">{example}</span>
                   </button>
                 ))}
               </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+
+          {recentItems.length > 0 ? (
+            <Card className="lg:col-span-5">
+              <CardContent className="p-6">
+                <div className="mb-3.5 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Clock className="size-4 text-muted-foreground" />
+                    <h2 className="text-[14px] font-semibold text-foreground">Recent searches</h2>
+                  </div>
+                  <Link to="/search/history" className="text-[12px] font-medium text-primary hover:underline">
+                    View all
+                  </Link>
+                </div>
+                <ul className="divide-y divide-border/80">
+                  {recentItems.map((entry) => (
+                    <li key={entry.id}>
+                      <button
+                        type="button"
+                        onClick={() => runQuery(entry.query)}
+                        className="group flex w-full items-center justify-between gap-3 py-2.5 text-left"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[12.5px] font-medium text-foreground group-hover:text-primary">
+                            {entry.query}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {searchModeName(entry.mode)} · {entry.resultCount} matches · {relativeTime(entry.createdAt)}
+                          </p>
+                        </div>
+                        <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground group-hover:text-primary" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
       ) : isError ? (
         <Alert variant="danger" title="Search failed">
           {errorText(error)}{' '}
-          <button type="button" className="underline" onClick={() => void refetch()}>
+          <button type="button" className="font-medium underline" onClick={() => void refetch()}>
             Retry
           </button>
         </Alert>
       ) : isFetching && !data ? (
-        <div className="space-y-2">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <Skeleton key={index} className="h-32 w-full" />
+        <div className="space-y-3">
+          {['sr-1', 'sr-2', 'sr-3', 'sr-4'].map((key) => (
+            <Skeleton key={key} className="h-36 w-full rounded-xl" />
           ))}
         </div>
       ) : data || answerState.status !== 'idle' ? (
-        <>
-          {q.trim().length >= 3 ? (
-            answerState.status === 'idle' ? (
-              <Card className="mb-4">
-                <CardContent className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-4">
-                  <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-                    <BookOpen className="size-4 shrink-0 text-foreground" />
-                    <span>Would you like a brief summary based on these matching passages?</span>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => void runAnswer()}>
-                    <Scale /> Summarise answer
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : (
-              <Card className="mb-4 shadow-sm">
-                <CardContent className="p-4 sm:p-5">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <Scale className="size-4 text-muted-foreground" />
-                      <span className="text-[13.5px] font-semibold text-foreground">Research Answer</span>
-                      {answerState.status === 'streaming' ? (
-                        <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                          <Spinner className="size-3" /> Preparing answer...
-                        </span>
-                      ) : !answerState.insufficientEvidence && answerState.evidenceQuality ? (
-                        <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                          <span
-                            aria-hidden="true"
-                            className={`size-1.5 rounded-full ${
-                              answerState.evidenceQuality === 'strong' ? 'bg-emerald-500' : 'bg-blue-500'
-                            }`}
-                          />
-                          {answerState.evidenceQuality === 'strong'
-                            ? 'Strong evidence'
-                            : answerState.evidenceQuality === 'moderate'
-                              ? 'Grounded answer'
-                              : 'Limited evidence'}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {answerState.status === 'streaming' ? (
-                        <Button size="sm" variant="outline" onClick={stopAnswer}>
-                          <Square /> Stop
-                        </Button>
-                      ) : answerState.status === 'complete' && !answerState.insufficientEvidence && answerState.content ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          loading={promoteToChat.isPending}
-                          onClick={() => promoteToChat.mutate()}
-                        >
-                          <MessageSquare /> Continue in Assistant
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {answerState.status === 'error' ? (
-                    <Alert variant="danger" title="Could not prepare an answer">
-                      {answerState.error ?? 'Unable to complete the answer right now.'}{' '}
-                      <button type="button" className="underline" onClick={() => void runAnswer()}>
-                        Retry
-                      </button>
-                    </Alert>
-                  ) : answerState.status === 'complete' && answerState.insufficientEvidence ? (
-                    <Alert variant="warning" title="No relevant judgment evidence found">
-                      {answerState.content}
-                    </Alert>
-                  ) : answerState.content ? (
-                    <>
-                      <AnswerMarkdown
-                        content={answerState.status === 'streaming' ? cleanAnswerText(answerState.content) : answerState.content}
-                        citations={answerState.citations}
-                        onCitationClick={(citation) => openCitation(navigate, citation)}
-                      />
-                      {answerState.status === 'complete' ? (
-                        <>
-                          <CitationList citations={answerState.citations} />
-                          <p className="mt-2.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                            <ShieldCheck className="size-3.5 text-emerald-600" />
-                            Based on your uploaded judgments. Click any source citation to view that page.
-                          </p>
-                        </>
-                      ) : null}
-                    </>
-                  ) : (
-                    <div className="flex items-center gap-2 py-2 text-[12.5px] text-muted-foreground">
-                      <Spinner /> Reviewing relevant passages to prepare your answer...
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            )
-          ) : null}
+        <div className="space-y-4">
+          <SearchAnswerPanel
+            query={q}
+            answerState={answerState}
+            onRunAnswer={() => void runAnswer()}
+            onStopAnswer={stopAnswer}
+            onPromoteToChat={() => promoteToChat.mutate()}
+            promoting={promoteToChat.isPending}
+          />
 
           {data ? (
             <>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 <span>
-                  {data.pagination.total} matching passage{data.pagination.total === 1 ? '' : 's'} for “{data.query}”
+                  <span className="font-semibold text-foreground tabular-nums">{data.pagination.total}</span> matching
+                  passage{data.pagination.total === 1 ? '' : 's'} for “{data.query}”
                 </span>
-                {data.pagination.total > 0 ? <span>{retrievalModeLabel(data.retrieval)}</span> : null}
+                {data.pagination.total > 0 ? <Badge variant="outline">{retrievalModeLabel(data.retrieval)}</Badge> : null}
               </div>
-              {data.retrieval.notes.length > 0 ? (
-                <div className="mb-3">
-                  <Alert variant="info">{data.retrieval.notes[0]}</Alert>
-                </div>
-              ) : null}
+              {data.retrieval.notes.length > 0 ? <Alert variant="info">{data.retrieval.notes[0]}</Alert> : null}
               {data.results.length === 0 ? (
                 <EmptyState
                   title="No matching passages found"
                   description="No uploaded judgment passages matched this query. Try different legal wording, remove filters, or upload a matching judgment."
+                  action={
+                    <Button variant="outline" size="sm" onClick={clearQuery}>
+                      Clear search
+                    </Button>
+                  }
                 />
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   {data.results.map((result) => (
-                    <ResultCard key={result.chunkId} result={result} terms={terms} onSave={saveCitation} />
+                    <SearchResultCard key={result.chunkId} result={result} terms={terms} onSave={saveCitation} />
                   ))}
                 </div>
               )}
-              <div className="mt-3 rounded-md border border-border bg-card">
-                <PaginationBar pagination={data.pagination} onPageChange={setPageParam} label="Passages" />
-              </div>
+              {data.pagination.total > 0 ? (
+                <Card className="overflow-hidden">
+                  <PaginationBar pagination={data.pagination} onPageChange={setPageParam} label="Passages" />
+                </Card>
+              ) : null}
             </>
           ) : null}
-        </>
+        </div>
       ) : null}
 
       {saveTarget ? <SaveCitationDialog citation={saveTarget} onClose={() => setSaveTarget(null)} /> : null}
@@ -812,10 +523,14 @@ export function SearchHistoryPage() {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const page = Math.max(1, Number(params.get('page') ?? '1'));
+  const [filterText, setFilterText] = useState('');
+  const [modeFilter, setModeFilter] = useState('all');
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['search', 'history', page],
-    queryFn: () => api<{ items: SearchHistoryItem[]; pagination: { total: number; page: number; limit: number; totalPages: number; hasNext: boolean; hasPrev: boolean } }>(`/search/history?page=${page}&limit=25`),
+    queryFn: () =>
+      api<{ items: SearchHistoryItem[]; pagination: Pagination }>(`/search/history?page=${page}&limit=25`),
   });
 
   const removeOne = useMutation({
@@ -829,38 +544,98 @@ export function SearchHistoryPage() {
   const clear = useMutation({
     mutationFn: () => api('/search/history', { method: 'DELETE' }),
     onSuccess: () => {
+      setClearConfirmOpen(false);
       notify.success('Search history cleared');
       void queryClient.invalidateQueries({ queryKey: ['search', 'history'] });
     },
   });
 
+  const filteredItems = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    return (data?.items ?? []).filter((item) => {
+      if (modeFilter !== 'all' && item.mode !== modeFilter) return false;
+      if (q && !item.query.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [data, filterText, modeFilter]);
+
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title="Research history"
-        description="Every search you run is stored privately so you can resume your research trail."
-        breadcrumbs={[{ label: 'Legal Research' }, { label: 'Research History' }]}
+        description="Every search you run is stored privately so you can revisit and continue your research trail."
+        breadcrumbs={[{ label: 'Legal Research', href: '/search' }, { label: 'Research History' }]}
         actions={
-          <Button variant="outline" size="sm" onClick={() => clear.mutate()} loading={clear.isPending} disabled={(data?.items.length ?? 0) === 0}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setClearConfirmOpen(true)}
+            loading={clear.isPending}
+            disabled={(data?.items.length ?? 0) === 0}
+          >
             <Trash2 /> Clear history
           </Button>
         }
       />
-      <Card>
+
+      <Card className="overflow-hidden">
+        {(data?.items.length ?? 0) > 0 ? (
+          <div className="flex flex-col gap-2.5 border-b border-border/80 p-4 sm:flex-row sm:items-center">
+            <SearchField
+              value={filterText}
+              onChange={setFilterText}
+              placeholder="Filter past searches..."
+              containerClassName="flex-1"
+              aria-label="Filter research history"
+            />
+            <Select value={modeFilter} onValueChange={setModeFilter}>
+              <SelectTrigger className="w-full sm:w-[170px]" aria-label="Filter by search type">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All search types</SelectItem>
+                <SelectItem value="hybrid">Best match</SelectItem>
+                <SelectItem value="semantic">By meaning</SelectItem>
+                <SelectItem value="keyword">Exact wording</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+
         {isLoading ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 6 }).map((_, index) => (
-              <Skeleton key={index} className="h-10 w-full" />
+          <div className="space-y-2.5 p-5">
+            {['h-1', 'h-2', 'h-3', 'h-4', 'h-5', 'h-6'].map((key) => (
+              <Skeleton key={key} className="h-11 w-full" />
             ))}
           </div>
-        ) : data?.items.length === 0 ? (
-          <div className="p-4">
+        ) : (data?.items.length ?? 0) === 0 ? (
+          <div className="p-5">
             <EmptyState
               title="No research history yet"
-              description="Searches you run appear here."
+              description="Searches you run across your judgment library appear here."
+              icon={<History className="size-5" />}
               action={
                 <Button size="sm" asChild>
                   <Link to="/search">Run a search</Link>
+                </Button>
+              }
+            />
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="p-5">
+            <EmptyState
+              title="No matching searches"
+              description="Adjust the filter text or search type to view entries."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setFilterText('');
+                    setModeFilter('all');
+                  }}
+                >
+                  Reset filters
                 </Button>
               }
             />
@@ -869,43 +644,50 @@ export function SearchHistoryPage() {
           <>
             <Table>
               <TableHeader>
-                <TableRow>
-                  <TableHead>Query</TableHead>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Search query</TableHead>
                   <TableHead>Search type</TableHead>
                   <TableHead>Results</TableHead>
-                  <TableHead>When</TableHead>
-                  <TableHead className="w-24" />
+                  <TableHead>Date & time</TableHead>
+                  <TableHead className="w-32 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data?.items.map((item) => (
+                {filteredItems.map((item) => (
                   <TableRow key={item.id}>
-                    <TableCell className="max-w-[420px]">
+                    <TableCell className="max-w-[440px]">
                       <Link
                         to={`/search?q=${encodeURIComponent(item.query)}`}
                         title={item.query}
-                        className="block truncate font-medium hover:underline"
+                        className="block truncate font-medium text-foreground hover:text-primary hover:underline"
                       >
                         {item.query}
                       </Link>
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline">
-                        {item.mode === 'hybrid'
-                          ? 'Best match'
-                          : item.mode === 'semantic'
-                            ? 'By meaning'
-                            : item.mode === 'keyword'
-                              ? 'Exact wording'
-                              : item.mode}
-                      </Badge>
+                      <Badge variant="outline">{searchModeName(item.mode)}</Badge>
                     </TableCell>
                     <TableCell className="tabular-nums text-muted-foreground">{item.resultCount}</TableCell>
-                    <TableCell className="whitespace-nowrap text-[11px] text-muted-foreground">{relativeTime(item.createdAt)}</TableCell>
-                    <TableCell>
-                      <Button variant="ghost" size="icon-sm" aria-label="Delete search" onClick={() => removeOne.mutate(item.id)}>
-                        <Trash2 />
-                      </Button>
+                    <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
+                      <span title={formatDateTime(item.createdAt)}>{formatDateTime(item.createdAt)}</span>
+                      <span className="ml-1.5 text-muted-foreground/75">({relativeTime(item.createdAt)})</span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Button variant="ghost" size="sm" asChild>
+                          <Link to={`/search?q=${encodeURIComponent(item.query)}`}>
+                            Open <ArrowUpRight />
+                          </Link>
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Delete search"
+                          onClick={() => removeOne.mutate(item.id)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -918,13 +700,26 @@ export function SearchHistoryPage() {
                 updated.set('page', String(next));
                 setParams(updated, { replace: true });
               }}
+              label="History"
             />
           </>
         )}
       </Card>
-      <p className="mt-3 flex items-center gap-1 text-[11px] text-muted-foreground">
-        <ShieldCheck className="size-3" /> History is scoped to your account and is never shared.
+
+      <p className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+        <ShieldCheck className="size-3.5" /> Search history is private to your account and is never shared.
       </p>
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        onOpenChange={setClearConfirmOpen}
+        title="Clear all research history?"
+        description="Every saved search query in your research history will be permanently removed."
+        confirmLabel="Clear history"
+        destructive
+        loading={clear.isPending}
+        onConfirm={() => clear.mutate()}
+      />
     </div>
   );
 }

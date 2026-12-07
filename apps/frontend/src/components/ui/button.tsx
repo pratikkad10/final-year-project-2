@@ -5,21 +5,23 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-[13px] font-medium transition-all duration-150 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+        default: 'bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(23,32,51,0.12)] hover:bg-primary/92',
         secondary: 'bg-muted text-foreground hover:bg-muted/80',
-        outline: 'border border-border bg-card text-foreground hover:bg-muted',
-        ghost: 'text-foreground hover:bg-muted',
-        destructive: 'bg-destructive text-white hover:bg-destructive/90',
+        subtle: 'bg-accent text-accent-foreground hover:bg-accent/80',
+        outline:
+          'border border-border bg-card text-foreground shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:border-input hover:bg-muted/60',
+        ghost: 'text-muted-foreground hover:bg-muted hover:text-foreground',
+        destructive: 'bg-destructive text-white shadow-[0_1px_2px_rgba(185,28,28,0.18)] hover:bg-destructive/90',
         link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
         default: 'h-9 px-3.5',
-        sm: 'h-8 px-3 text-[13px]',
-        lg: 'h-10 px-5',
+        sm: 'h-8 px-3 text-[12.5px]',
+        lg: 'h-10 px-5 text-sm',
         icon: 'size-9',
         'icon-sm': 'size-8',
       },

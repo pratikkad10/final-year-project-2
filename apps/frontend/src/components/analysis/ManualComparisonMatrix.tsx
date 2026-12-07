@@ -175,7 +175,7 @@ export function ManualComparisonMatrix({
                 key={key}
                 type="button"
                 onClick={() => setGroupFilter(key)}
-                className={`rounded border px-2 py-0.5 text-[11px] font-medium ${groupFilter === key ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:bg-muted'}`}
+                className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${groupFilter === key ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground'}`}
               >
                 {label}
               </button>
@@ -188,7 +188,7 @@ export function ManualComparisonMatrix({
               <div key={`m-${row.key}`} className="space-y-2 p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{row.label}</p>
                 {data.cases.map((item) => (
-                  <div key={`m-${item.documentId}-${row.key}`} className="rounded-md border border-border bg-muted/25 p-2.5 text-[12px]">
+                  <div key={`m-${item.documentId}-${row.key}`} className="rounded-lg border border-border bg-muted/25 p-3 text-[12px]">
                     <p className="mb-1 text-[11px] font-semibold">{item.title}</p>
                     {renderCell(item, row.key)}
                   </div>

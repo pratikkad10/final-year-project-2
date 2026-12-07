@@ -1,12 +1,24 @@
 import { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, FileText, Loader2, ShieldCheck, UploadCloud, X, XCircle } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  FileCheck2,
+  FileText,
+  Loader2,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  UploadCloud,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api } from '@/lib/api';
 import { errorText, safeDetail } from '@/lib/errors';
-import { formatBytes } from '@/lib/utils';
-import { Alert, Button, Card, CardContent, CardHeader, CardTitle, PageHeader } from '@/components/ui/card';
+import { cn, formatBytes } from '@/lib/utils';
+import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, PageHeader, Progress } from '@/components/ui/card';
 
 interface UploadOutcome {
   uploaded: Array<{ id: string; title: string; fileName: string }>;
@@ -22,6 +34,7 @@ interface SelectedFile {
 
 export function UploadPage() {
   const [files, setFiles] = useState<SelectedFile[]>([]);
+  const [failedFilesCache, setFailedFilesCache] = useState<SelectedFile[]>([]);
   const [dragging, setDragging] = useState(false);
   const [outcome, setOutcome] = useState<UploadOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,13 +63,15 @@ export function UploadPage() {
   }, []);
 
   const upload = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (targetFiles: SelectedFile[]) => {
       const form = new FormData();
-      for (const item of files) form.append('files', item.file, item.file.name);
+      for (const item of targetFiles) form.append('files', item.file, item.file.name);
       return api<UploadOutcome>('/documents/bulk', { method: 'POST', body: form });
     },
-    onSuccess: (result) => {
+    onSuccess: (result, submitted) => {
       setOutcome(result);
+      const failedNames = new Set(result.failed.map((item) => item.fileName));
+      setFailedFilesCache(submitted.filter((item) => failedNames.has(item.file.name)));
       setFiles([]);
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -76,16 +91,26 @@ export function UploadPage() {
         });
       }
     },
-    onError: (err) => {
+    onError: (err, submitted) => {
+      setFailedFilesCache(submitted);
       setError(errorText(err, 'Upload failed. Please try again.'));
     },
   });
 
+  const retryFailed = () => {
+    if (failedFilesCache.length === 0 || upload.isPending) return;
+    setError(null);
+    setOutcome(null);
+    setFiles(failedFilesCache);
+  };
+
+  const totalBytes = files.reduce((acc, item) => acc + item.file.size, 0);
+
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
         title="Upload judgments"
-        description="Add court judgment PDFs to your private library for search, analysis, and citation-verified answers."
+        description="Add court judgment PDFs to your private library for search, structured summaries, and citation-verified answers."
         breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Upload Judgment' }]}
         actions={
           <Button variant="outline" size="sm" asChild>
@@ -94,12 +119,22 @@ export function UploadPage() {
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle>Select PDF files</CardTitle>
+      <div className="grid gap-5 lg:grid-cols-12">
+        <Card className="lg:col-span-7 xl:col-span-8">
+          <CardHeader className="flex-row items-center justify-between">
+            <div>
+              <CardTitle>Upload PDF documents</CardTitle>
+              <p className="mt-0.5 text-[12px] text-muted-foreground">
+                Batch upload up to 10 text-based PDFs (maximum 50 MB each)
+              </p>
+            </div>
+            {files.length > 0 ? (
+              <Badge variant="primary" dot>
+                {files.length}/10 queued · {formatBytes(totalBytes)}
+              </Badge>
+            ) : null}
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
             <div
               onDragOver={(event) => {
                 event.preventDefault();
@@ -109,20 +144,34 @@ export function UploadPage() {
               onDrop={(event) => {
                 event.preventDefault();
                 setDragging(false);
-                addFiles(event.dataTransfer.files);
+                if (!upload.isPending) addFiles(event.dataTransfer.files);
               }}
-              className={`flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-10 text-center transition-colors ${
-                dragging ? 'border-primary bg-accent/60' : 'border-border bg-muted/20'
-              }`}
+              className={cn(
+                'flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition-colors',
+                dragging
+                  ? 'border-primary bg-accent/55'
+                  : 'border-border bg-muted/25 hover:border-muted-foreground/40 hover:bg-muted/40',
+              )}
             >
-              <div className="flex size-11 items-center justify-center rounded-full bg-card text-primary shadow-sm">
+              <div className="flex size-12 items-center justify-center rounded-xl border border-border bg-card text-primary shadow-xs">
                 <UploadCloud className="size-5" />
               </div>
-              <p className="mt-3 text-sm font-medium">Drag and drop judgment PDFs</p>
-              <p className="mt-1 text-xs text-muted-foreground">Up to 10 files, PDF only, maximum 50 MB per file</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => inputRef.current?.click()}>
-                Browse files
-              </Button>
+              <p className="mt-4 text-[14px] font-semibold text-foreground">Drag and drop judgment PDFs here</p>
+              <p className="mt-1 max-w-sm text-[12.5px] text-muted-foreground">
+                Select one or more court judgment files. SHA-256 duplicate checks prevent duplicate uploads automatically.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={upload.isPending}
+                  onClick={() => inputRef.current?.click()}
+                >
+                  Browse files
+                </Button>
+                <span className="text-[11.5px] text-muted-foreground">PDF only · Max 50 MB/file</span>
+              </div>
               <input
                 ref={inputRef}
                 type="file"
@@ -137,57 +186,96 @@ export function UploadPage() {
             </div>
 
             {files.length > 0 ? (
-              <div className="mt-4 space-y-2">
-                {files.map((item) => (
-                  <div key={item.id} className="flex items-center gap-3 rounded-md border border-border px-3 py-2">
-                    <FileText className="size-4 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12.5px] font-medium">{item.file.name}</p>
-                      <p className="text-[11px] text-muted-foreground">{formatBytes(item.file.size)}</p>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="font-medium text-foreground">Selected queue ({files.length})</span>
+                  <button
+                    type="button"
+                    disabled={upload.isPending}
+                    onClick={() => setFiles([])}
+                    className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+                  >
+                    Clear all
+                  </button>
+                </div>
+
+                {upload.isPending ? (
+                  <div className="rounded-lg border border-border bg-muted/40 p-3">
+                    <div className="mb-2 flex items-center justify-between text-[12px]">
+                      <span className="flex items-center gap-2 font-medium text-foreground">
+                        <Loader2 className="size-3.5 animate-spin text-primary" /> Uploading and validating PDFs...
+                      </span>
+                      <span className="text-muted-foreground">{quantity(files.length, 'file')}</span>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Remove ${item.file.name}`}
-                      onClick={() => setFiles((current) => current.filter((value) => value.id !== item.id))}
-                      disabled={upload.isPending}
-                    >
-                      <X />
-                    </Button>
+                    <Progress value={65} />
                   </div>
-                ))}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <p className="text-[11px] text-muted-foreground">{files.length} file{files.length === 1 ? '' : 's'} selected</p>
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => setFiles([])} disabled={upload.isPending}>
-                      Clear
-                    </Button>
-                    <Button size="sm" onClick={() => upload.mutate()} loading={upload.isPending}>
-                      {upload.isPending ? 'Uploading' : 'Upload and process'}
-                    </Button>
-                  </div>
+                ) : null}
+
+                <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+                  {files.map((item) => (
+                    <li key={item.id} className="flex items-center gap-3 px-3.5 py-2.5">
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                        <FileText className="size-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-medium text-foreground">{item.file.name}</p>
+                        <p className="text-[11.5px] tabular-nums text-muted-foreground">{formatBytes(item.file.size)}</p>
+                      </div>
+                      <Badge variant={upload.isPending ? 'primary' : 'outline'} dot={upload.isPending}>
+                        {upload.isPending ? 'Uploading' : 'Queued'}
+                      </Badge>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Remove ${item.file.name}`}
+                        onClick={() => setFiles((current) => current.filter((value) => value.id !== item.id))}
+                        disabled={upload.isPending}
+                      >
+                        <X />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <Button size="sm" onClick={() => upload.mutate(files)} loading={upload.isPending}>
+                    {upload.isPending ? 'Uploading...' : `Upload and process (${files.length})`}
+                  </Button>
                 </div>
               </div>
             ) : null}
 
             {error ? (
-              <div className="mt-4">
-                <Alert variant="danger" title="Upload failed">
-                  {error}
-                </Alert>
-              </div>
+              <Alert
+                variant="danger"
+                title="Upload failed"
+                action={
+                  failedFilesCache.length > 0 ? (
+                    <Button variant="outline" size="sm" onClick={retryFailed}>
+                      <RotateCcw /> Retry
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {error}
+              </Alert>
             ) : null}
 
             {outcome ? (
-              <div className="mt-4 space-y-3">
+              <div className="space-y-3">
                 {outcome.uploaded.length > 0 ? (
                   <Alert variant="success" title={`${outcome.uploaded.length} file(s) accepted`}>
-                    <ul className="mt-1 space-y-1">
+                    <ul className="mt-1.5 space-y-1.5">
                       {outcome.uploaded.map((item) => (
-                        <li key={item.id} className="flex items-center gap-1.5">
-                          <CheckCircle2 className="size-3.5" />
-                          <Link to={`/judgments/${item.id}`} className="underline">
-                            {item.title}
+                        <li key={item.id} className="flex items-center justify-between gap-2">
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />
+                            <Link to={`/judgments/${item.id}`} className="truncate font-medium text-foreground underline-offset-2 hover:underline">
+                              {item.title}
+                            </Link>
+                          </span>
+                          <Link to={`/judgments/${item.id}`} className="shrink-0 text-[11.5px] font-medium text-primary hover:underline">
+                            Open
                           </Link>
                         </li>
                       ))}
@@ -199,13 +287,13 @@ export function UploadPage() {
                     <ul className="mt-1 space-y-1">
                       {outcome.duplicates.map((item) => (
                         <li key={item.fileName}>
-                          {item.fileName}
+                          <span className="font-medium text-foreground">{item.fileName}</span>
                           {item.documentId ? (
                             <>
                               {' '}
-                              , already in your library:{' '}
-                              <Link className="underline" to={`/judgments/${item.documentId}`}>
-                                open
+                              is already in your library —{' '}
+                              <Link className="font-medium text-primary underline" to={`/judgments/${item.documentId}`}>
+                                open judgment
                               </Link>
                             </>
                           ) : null}
@@ -215,50 +303,77 @@ export function UploadPage() {
                   </Alert>
                 ) : null}
                 {outcome.failed.length > 0 ? (
-                  <Alert variant="danger" title={`${outcome.failed.length} file(s) failed`}>
+                  <Alert
+                    variant="danger"
+                    title={`${outcome.failed.length} file(s) failed`}
+                    action={
+                      failedFilesCache.length > 0 ? (
+                        <Button variant="outline" size="sm" onClick={retryFailed}>
+                          <RotateCcw /> Retry failed
+                        </Button>
+                      ) : undefined
+                    }
+                  >
                     <ul className="mt-1 space-y-1">
                       {outcome.failed.map((item) => (
                         <li key={item.fileName}>
-                          {item.fileName}: {safeDetail(item.message) ?? 'this file could not be accepted'}
+                          <span className="font-medium text-foreground">{item.fileName}:</span>{' '}
+                          {safeDetail(item.message) ?? 'this file could not be accepted'}
                         </li>
                       ))}
                     </ul>
                   </Alert>
                 ) : null}
                 {outcome.uploaded.length > 0 ? (
-                  <Button variant="outline" size="sm" asChild>
-                    <Link to="/judgments/processing">
-                      <Loader2 className="animate-spin" /> View preparation status
-                    </Link>
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to="/judgments/processing">
+                        <Loader2 className="animate-spin" /> View preparation status
+                      </Link>
+                    </Button>
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link to="/judgments">
+                        Go to library <ArrowRight />
+                      </Link>
+                    </Button>
+                  </div>
                 ) : null}
               </div>
             ) : null}
           </CardContent>
         </Card>
 
-        <div className="space-y-4">
+        <div className="space-y-4 lg:col-span-5 xl:col-span-4">
           <Card>
             <CardHeader>
-              <CardTitle>What you can do with uploaded judgments</CardTitle>
+              <CardTitle className="flex items-center gap-2">
+                <Sparkles className="size-4 text-primary" /> What happens after upload
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <ol className="space-y-3 text-[12px] text-muted-foreground">
+              <ol className="space-y-4 text-[12.5px]">
                 {[
-                  ['Search across cases', 'Find relevant rulings, sections, and passages across all uploaded PDFs.'],
-                  ['Generate case summaries', 'Get structured summaries covering facts, issues, reasoning, and final orders.'],
                   [
-                    'Ask questions & check sources',
-                    'Ask questions in plain language and click any citation to open the exact page.',
+                    'Page-by-page extraction',
+                    'Text is extracted per PDF page while detecting encrypted or scanned documents cleanly.',
+                  ],
+                  [
+                    'Metadata & passage indexing',
+                    'Courts, case numbers, dates, judges, acts, and page-bounded searchable passages are indexed.',
+                  ],
+                  [
+                    'Citation-verified research',
+                    'Ask questions, run hybrid search, generate summaries, or compare cases with exact page links.',
                   ],
                 ].map(([title, description], index) => (
-                  <li key={title} className="flex gap-2.5">
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">
+                  <li key={title} className="flex gap-3">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">
                       {index + 1}
                     </span>
-                    <span>
-                      <span className="font-medium text-foreground">{title}</span>: {description}
-                    </span>
+                    <div>
+                      <p className="font-medium text-foreground">{title}</p>
+                      <p className="mt-0.5 leading-relaxed text-muted-foreground">{description}</p>
+                    </div>
                   </li>
                 ))}
               </ol>
@@ -266,21 +381,36 @@ export function UploadPage() {
           </Card>
 
           <Card>
-            <CardContent className="space-y-2">
-              <p className="flex items-center gap-1.5 text-[12px] font-medium">
-                <ShieldCheck className="size-4 text-emerald-600" /> Private to your workspace
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <FileCheck2 className="size-4 text-primary" /> Document preparation checklist
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2.5 text-[12.5px] text-muted-foreground">
+              <p>Use text-based PDFs where text is selectable; image-only scans are flagged as Scanned PDF.</p>
+              <p>Keep individual files under 50 MB and upload up to 10 PDFs per batch.</p>
+              <p>Want to compare cases without adding them to your main library? Use Comparison uploads in Analysis.</p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="space-y-2 p-4">
+              <p className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+                <ShieldCheck className="size-4 text-emerald-600" /> Private to your account
               </p>
-              <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-                Uploaded judgments stay private to your account and are organised into page-numbered sections for quick review.
+              <p className="text-[12px] leading-relaxed text-muted-foreground">
+                Uploaded judgments are stored privately and never shared across accounts. Every AI answer verifies citations against your stored source text.
               </p>
             </CardContent>
           </Card>
 
           {outcome?.failed.length ? (
             <Card>
-              <CardContent className="flex items-start gap-2 text-[11.5px] text-muted-foreground">
+              <CardContent className="flex items-start gap-2.5 p-4 text-[12px] text-muted-foreground">
                 <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
-                Files that could not be read are not added to search. Check the PDF or retry from Preparation Status.
+                <span>
+                  Files that could not be read are excluded from search. Review the PDF or retry from Preparation Status.
+                </span>
               </CardContent>
             </Card>
           ) : null}

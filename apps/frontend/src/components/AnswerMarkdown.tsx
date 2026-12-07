@@ -60,7 +60,7 @@ function renderInline(text: string, citations: CitationItem[], onCitationClick?:
             key={`cite-${key++}`}
             type="button"
             onClick={() => onCitationClick?.(citation, rank)}
-            className="mx-0.5 inline-flex h-[17px] min-w-[17px] items-center justify-center rounded bg-accent px-1 align-super text-[10px] font-semibold text-accent-foreground hover:bg-primary hover:text-primary-foreground"
+            className="mx-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-primary/25 bg-accent px-1 align-super text-[10px] font-semibold text-accent-foreground transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground"
             title={`Source ${rank}: ${citation.documentTitle ?? 'Judgment'}${citation.pageNumber ? `, page ${citation.pageNumber}` : ''}`}
             aria-label={`Open citation ${rank}`}
           >

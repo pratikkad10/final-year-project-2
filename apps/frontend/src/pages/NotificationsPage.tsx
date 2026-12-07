@@ -1,10 +1,19 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CheckCheck, ExternalLink, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bell,
+  CheckCheck,
+  CheckCircle2,
+  ExternalLink,
+  Info,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api } from '@/lib/api';
-import { formatDateTime, relativeTime } from '@/lib/utils';
+import { cn, formatDateTime, relativeTime } from '@/lib/utils';
 import type { NotificationItem, Pagination } from '@/types/api';
 import { Badge, Button, Card, EmptyState, PageHeader, Skeleton } from '@/components/ui/card';
 import { PaginationBar } from '@/components/ui/table';
@@ -12,13 +21,40 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/overlays';
 
 const NOTIFICATION_TYPE: Record<
   NotificationItem['type'],
-  { label: string; variant: 'default' | 'success' | 'warning' | 'danger' }
+  {
+    label: string;
+    variant: 'default' | 'success' | 'warning' | 'danger';
+    icon: typeof Info;
+    toneClass: string;
+  }
 > = {
-  INFO: { label: 'Update', variant: 'default' },
-  SUCCESS: { label: 'Completed', variant: 'success' },
-  WARNING: { label: 'Attention', variant: 'warning' },
-  ERROR: { label: 'Failed', variant: 'danger' },
+  INFO: {
+    label: 'Update',
+    variant: 'default',
+    icon: Info,
+    toneClass: 'bg-primary/10 text-primary',
+  },
+  SUCCESS: {
+    label: 'Completed',
+    variant: 'success',
+    icon: CheckCircle2,
+    toneClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+  },
+  WARNING: {
+    label: 'Attention',
+    variant: 'warning',
+    icon: AlertTriangle,
+    toneClass: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+  },
+  ERROR: {
+    label: 'Failed',
+    variant: 'danger',
+    icon: XCircle,
+    toneClass: 'bg-destructive/10 text-destructive',
+  },
 };
+
+const NOTIFICATION_SKELETONS = ['n-skel-1', 'n-skel-2', 'n-skel-3', 'n-skel-4', 'n-skel-5'] as const;
 
 export function NotificationsPage() {
   const [params, setParams] = useSearchParams();
@@ -65,33 +101,50 @@ export function NotificationsPage() {
     onError: (err: Error) => notify.error(err),
   });
 
+  const unreadCount = data?.unread ?? 0;
+
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title="Notifications"
-        description="Processing results, verification links and account activity."
+        description="Judgment processing updates, security alerts and account notifications."
         breadcrumbs={[{ label: 'Account' }, { label: 'Notifications' }]}
+        meta={
+          unreadCount > 0 ? (
+            <Badge variant="primary" dot>
+              {unreadCount} unread
+            </Badge>
+          ) : undefined
+        }
         actions={
-          <Button variant="outline" size="sm" onClick={() => markAll.mutate()} loading={markAll.isPending} disabled={(data?.unread ?? 0) === 0}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => markAll.mutate()}
+            loading={markAll.isPending}
+            disabled={unreadCount === 0}
+          >
             <CheckCheck /> Mark all read
           </Button>
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs value={tab} onValueChange={(value) => setTab(value as 'all' | 'unread')}>
           <TabsList>
             <TabsTrigger value="all">All</TabsTrigger>
-            <TabsTrigger value="unread">Unread{data?.unread ? ` (${data.unread})` : ''}</TabsTrigger>
+            <TabsTrigger value="unread">Unread{unreadCount > 0 ? ` (${unreadCount})` : ''}</TabsTrigger>
           </TabsList>
         </Tabs>
-        <p className="text-[11px] text-muted-foreground">{data?.pagination.total ?? 0} notification(s)</p>
+        <p className="text-[12px] text-muted-foreground tabular-nums">
+          {quantity(data?.pagination.total ?? 0, 'notification')}
+        </p>
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 5 }).map((_, index) => (
-            <Skeleton key={index} className="h-20 w-full" />
+        <div className="space-y-2.5">
+          {NOTIFICATION_SKELETONS.map((key) => (
+            <Skeleton key={key} className="h-20 w-full rounded-xl" />
           ))}
         </div>
       ) : data?.items.length === 0 ? (
@@ -102,55 +155,94 @@ export function NotificationsPage() {
         />
       ) : (
         <>
-          <div className="space-y-2">
-            {data?.items.map((notification) => (
-              <Card key={notification.id} className={`p-4 ${notification.readAt ? '' : 'border-primary/30 bg-accent/20'}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-[13px] font-medium">{notification.title}</p>
-                      <Badge variant={(NOTIFICATION_TYPE[notification.type] ?? NOTIFICATION_TYPE.INFO).variant} dot>
-                        {(NOTIFICATION_TYPE[notification.type] ?? NOTIFICATION_TYPE.INFO).label}
-                      </Badge>
-                      {!notification.readAt ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary">
-                          <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
-                          Unread
-                        </span>
-                      ) : null}
+          <Card className="overflow-hidden">
+            <div className="divide-y divide-border">
+              {data?.items.map((notification) => {
+                const meta = NOTIFICATION_TYPE[notification.type] ?? NOTIFICATION_TYPE.INFO;
+                const Icon = meta.icon;
+                const isUnread = !notification.readAt;
+                return (
+                  <div
+                    key={notification.id}
+                    className={cn(
+                      'flex items-start justify-between gap-4 p-4 transition-colors hover:bg-muted/25',
+                      isUnread && 'border-l-[3px] border-l-primary bg-primary/[0.03]',
+                    )}
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span
+                        className={cn(
+                          'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg',
+                          meta.toneClass,
+                        )}
+                      >
+                        <Icon className="size-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-[13.5px] font-semibold text-foreground">{notification.title}</p>
+                          <Badge variant={meta.variant} dot>
+                            {meta.label}
+                          </Badge>
+                          {isUnread ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary">
+                              <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+                              Unread
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-muted-foreground">
+                          {notification.body}
+                        </p>
+                        <p
+                          className="mt-1.5 text-[11px] text-muted-foreground tabular-nums"
+                          title={formatDateTime(notification.createdAt)}
+                        >
+                          {relativeTime(notification.createdAt)} · {formatDateTime(notification.createdAt)}
+                        </p>
+                      </div>
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-muted-foreground">{notification.body}</p>
-                    <p className="mt-1.5 text-[10.5px] text-muted-foreground" title={formatDateTime(notification.createdAt)}>
-                      {relativeTime(notification.createdAt)}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-1">
-                    {notification.link ? (
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      {notification.link ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Open notification target"
+                          onClick={() => {
+                            if (isUnread) markRead.mutate(notification.id);
+                            navigate(notification.link ?? '/');
+                          }}
+                        >
+                          <ExternalLink />
+                        </Button>
+                      ) : null}
+                      {isUnread ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Mark read"
+                          onClick={() => markRead.mutate(notification.id)}
+                        >
+                          <CheckCheck />
+                        </Button>
+                      ) : null}
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        aria-label="Open notification target"
-                        onClick={() => {
-                          if (!notification.readAt) markRead.mutate(notification.id);
-                          navigate(notification.link ?? '/');
-                        }}
+                        className="text-muted-foreground hover:text-destructive"
+                        aria-label="Delete notification"
+                        onClick={() => remove.mutate(notification.id)}
                       >
-                        <ExternalLink />
+                        <Trash2 />
                       </Button>
-                    ) : null}
-                    {!notification.readAt ? (
-                      <Button variant="ghost" size="icon-sm" aria-label="Mark read" onClick={() => markRead.mutate(notification.id)}>
-                        <CheckCheck />
-                      </Button>
-                    ) : null}
-                    <Button variant="ghost" size="icon-sm" aria-label="Delete notification" onClick={() => remove.mutate(notification.id)}>
-                      <Trash2 />
-                    </Button>
+                    </div>
                   </div>
-                </div>
-              </Card>
-            ))}
-          </div>
+                );
+              })}
+            </div>
+          </Card>
+
           <PaginationBar
             pagination={data?.pagination}
             onPageChange={(next) => {
@@ -161,8 +253,13 @@ export function NotificationsPage() {
           />
         </>
       )}
-      <p className="mt-3 text-[11px] text-muted-foreground">
-        Looking for an old verification email? <Link to="/settings" className="underline">Resend it from Settings</Link>.
+
+      <p className="text-[12px] text-muted-foreground">
+        Looking for an old verification email?{' '}
+        <Link to="/settings" className="font-medium text-foreground underline underline-offset-2 hover:text-primary">
+          Resend it from Settings
+        </Link>
+        .
       </p>
     </div>
   );

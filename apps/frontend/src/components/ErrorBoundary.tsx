@@ -30,11 +30,11 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!this.state.hasError) return this.props.children;
     return (
       <div className="flex min-h-[60vh] items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-lg border bg-card p-6 text-center">
-          <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950 dark:text-red-400">
+        <div className="w-full max-w-md rounded-xl border border-border bg-card p-6 text-center shadow-[0_1px_3px_rgba(16,24,40,0.04)]">
+          <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-red-500/10 text-red-600 dark:text-red-400">
             <AlertTriangle className="size-5" />
           </div>
-          <h1 className="mt-4 text-base font-semibold">This screen didn&apos;t load</h1>
+          <h1 className="mt-4 text-[16px] font-semibold text-foreground">This screen didn&apos;t load</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             We hit an unexpected problem while drawing this page. Your saved research is safe and nothing was lost.
           </p>

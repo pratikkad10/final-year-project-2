@@ -21,7 +21,7 @@ export function NotFoundPage() {
             </div>
           }
         />
-        <p className="mt-3 text-center text-[11px] text-muted-foreground">404</p>
+        <p className="mt-4 text-center text-[11.5px] font-medium text-muted-foreground tabular-nums">HTTP 404</p>
       </div>
     </div>
   );

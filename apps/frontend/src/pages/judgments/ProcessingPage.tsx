@@ -1,22 +1,28 @@
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Clock, ListChecks, Loader2, RotateCcw, Square } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, ListChecks, Loader2, Plus, RotateCcw, ScanLine, Square } from 'lucide-react';
 import { notify } from '@/lib/notify';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { relativeTime, friendlyProcessingStage } from '@/lib/utils';
+import { friendlyProcessingStage, relativeTime } from '@/lib/utils';
 import type { DocumentSummary, Paginated } from '@/types/api';
-import { Alert, Button, Card, CardContent, EmptyState, PageHeader, Progress, Skeleton, StatusBadge } from '@/components/ui/card';
+import { Alert, Button, Card, EmptyState, PageHeader, Progress, Skeleton, StatusBadge } from '@/components/ui/card';
+import { StatCard } from '@/components/ui/stat-card';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/overlays';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 const ACTIVE_STATUSES = 'QUEUED,PROCESSING,PENDING,UPLOADED,FAILED,OCR_REQUIRED';
+type FilterBucket = 'ALL' | 'ACTIVE' | 'PENDING' | 'FAILED' | 'OCR_REQUIRED';
 
 export function ProcessingPage() {
   const queryClient = useQueryClient();
+  const [bucket, setBucket] = useState<FilterBucket>('ALL');
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['documents', 'processing'],
-    queryFn: () => api<Paginated<DocumentSummary>>(`/documents?limit=50&status=${ACTIVE_STATUSES}&sortBy=uploadedAt&sortDir=desc`),
+    queryFn: () =>
+      api<Paginated<DocumentSummary>>(`/documents?limit=50&status=${ACTIVE_STATUSES}&sortBy=uploadedAt&sortDir=desc`),
     refetchInterval: 5000,
   });
 
@@ -38,74 +44,127 @@ export function ProcessingPage() {
     onError: (err: Error) => notify.error(err),
   });
 
-  const items = data?.items ?? [];
-  const counts = {
-    active: items.filter((doc) => ['QUEUED', 'PROCESSING'].includes(doc.status)).length,
-    failed: items.filter((doc) => doc.status === 'FAILED').length,
-    ocr: items.filter((doc) => doc.status === 'OCR_REQUIRED').length,
-    pending: items.filter((doc) => ['PENDING', 'UPLOADED'].includes(doc.status)).length,
-  };
+  const items = useMemo(() => data?.items ?? [], [data]);
+  const counts = useMemo(
+    () => ({
+      active: items.filter((doc) => ['QUEUED', 'PROCESSING'].includes(doc.status)).length,
+      pending: items.filter((doc) => ['PENDING', 'UPLOADED'].includes(doc.status)).length,
+      failed: items.filter((doc) => doc.status === 'FAILED').length,
+      ocr: items.filter((doc) => doc.status === 'OCR_REQUIRED').length,
+    }),
+    [items],
+  );
+
+  const visibleItems = useMemo(() => {
+    switch (bucket) {
+      case 'ACTIVE':
+        return items.filter((doc) => ['QUEUED', 'PROCESSING'].includes(doc.status));
+      case 'PENDING':
+        return items.filter((doc) => ['PENDING', 'UPLOADED'].includes(doc.status));
+      case 'FAILED':
+        return items.filter((doc) => doc.status === 'FAILED');
+      case 'OCR_REQUIRED':
+        return items.filter((doc) => doc.status === 'OCR_REQUIRED');
+      default:
+        return items;
+    }
+  }, [items, bucket]);
 
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
-        title="Preparation status"
-        description="Track judgments currently being prepared for reading, search, and comparison."
-        breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Preparation Status' }]}
+        title="Processing status"
+        description="Track active extraction, pending uploads, failed jobs, and scanned documents awaiting attention."
+        breadcrumbs={[{ label: 'Judgment Library', href: '/judgments' }, { label: 'Processing Status' }]}
         actions={
           <>
             <Button variant="outline" size="sm" loading={isFetching} onClick={() => void refetch()}>
               <RotateCcw /> Refresh
             </Button>
             <Button size="sm" asChild>
-              <Link to="/judgments/upload">Upload</Link>
+              <Link to="/judgments/upload">
+                <Plus /> Upload
+              </Link>
             </Button>
           </>
         }
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          { label: 'Active', value: counts.active, icon: <Loader2 className={counts.active ? 'size-4 animate-spin' : 'size-4'} />, tone: 'text-primary' },
-          { label: 'Pending upload', value: counts.pending, icon: <Clock className="size-4" />, tone: 'text-muted-foreground' },
-          { label: 'Needs attention', value: counts.failed, icon: <AlertTriangle className="size-4" />, tone: 'text-destructive' },
-          { label: 'Scanned PDF', value: counts.ocr, icon: <ListChecks className="size-4" />, tone: 'text-amber-600' },
-        ].map((stat) => (
-          <Card key={stat.label}>
-            <CardContent className="flex items-center gap-3">
-              <span className={`flex size-8 items-center justify-center rounded-md bg-muted ${stat.tone}`}>{stat.icon}</span>
-              <div>
-                <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{stat.label}</p>
-                <p className="text-lg font-semibold tabular-nums">{stat.value}</p>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Active processing"
+          value={counts.active}
+          hint="Currently extracting and indexing"
+          icon={<Loader2 className={counts.active ? 'size-4 animate-spin' : 'size-4'} />}
+          tone="primary"
+        />
+        <StatCard
+          label="Pending uploads"
+          value={counts.pending}
+          hint="Awaiting worker pickup"
+          icon={<Clock className="size-4" />}
+        />
+        <StatCard
+          label="Failed processing"
+          value={counts.failed}
+          hint={counts.failed ? 'Click Retry to re-process' : 'No failures'}
+          icon={<AlertTriangle className="size-4" />}
+          tone={counts.failed ? 'danger' : 'default'}
+        />
+        <StatCard
+          label="Scanned documents"
+          value={counts.ocr}
+          hint="Require selectable-text PDF"
+          icon={<ScanLine className="size-4" />}
+          tone={counts.ocr ? 'warning' : 'default'}
+        />
       </div>
+
+      {items.length > 0 ? (
+        <Tabs value={bucket} onValueChange={(value) => setBucket(value as FilterBucket)}>
+          <TabsList className="flex-wrap">
+            <TabsTrigger value="ALL">All ({items.length})</TabsTrigger>
+            <TabsTrigger value="ACTIVE">Active ({counts.active})</TabsTrigger>
+            <TabsTrigger value="PENDING">Pending ({counts.pending})</TabsTrigger>
+            <TabsTrigger value="FAILED">Failed ({counts.failed})</TabsTrigger>
+            <TabsTrigger value="OCR_REQUIRED">Scanned ({counts.ocr})</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      ) : null}
 
       <Card>
         {isError ? (
-          <div className="p-4">
+          <div className="p-5">
             <Alert variant="danger" title="Processing status unavailable">
               {errorText(error)}
             </Alert>
           </div>
         ) : isLoading ? (
-          <div className="space-y-2 p-4">
-            {Array.from({ length: 5 }).map((_, index) => (
-              <Skeleton key={index} className="h-12 w-full" />
+          <div className="space-y-2.5 p-5">
+            {['p-1', 'p-2', 'p-3', 'p-4', 'p-5'].map((key) => (
+              <Skeleton key={key} className="h-12 w-full" />
             ))}
           </div>
-        ) : items.length === 0 ? (
-          <div className="p-4">
+        ) : visibleItems.length === 0 ? (
+          <div className="p-5">
             <EmptyState
-              title="All judgments are prepared"
-              description="All uploaded judgments are available to read, search, and compare. New uploads appear here while being prepared."
-              icon={<CheckCircle2 className="size-5" />}
+              title={items.length === 0 ? 'All judgments are prepared' : 'No judgments in this state'}
+              description={
+                items.length === 0
+                  ? 'All uploaded judgments are available to read, search, and compare. New uploads appear here while being prepared.'
+                  : 'Switch tabs above to inspect other processing queues.'
+              }
+              icon={items.length === 0 ? <CheckCircle2 className="size-5" /> : <ListChecks className="size-5" />}
               action={
-                <Button size="sm" asChild>
-                  <Link to="/judgments">Back to library</Link>
-                </Button>
+                items.length === 0 ? (
+                  <Button size="sm" asChild>
+                    <Link to="/judgments">Back to library</Link>
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => setBucket('ALL')}>
+                    Show all items
+                  </Button>
+                )
               }
             />
           </div>
@@ -116,14 +175,14 @@ export function ProcessingPage() {
                 <TableHead>Judgment</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Stage</TableHead>
-                <TableHead className="w-[180px]">Progress</TableHead>
-                <TableHead>Detail</TableHead>
+                <TableHead className="w-[190px]">Progress</TableHead>
+                <TableHead>Error / Note</TableHead>
                 <TableHead>Updated</TableHead>
-                <TableHead className="w-[150px]">Actions</TableHead>
+                <TableHead className="w-[160px] text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((doc) => {
+              {visibleItems.map((doc) => {
                 const job = doc.latestJob;
                 const active = ['QUEUED', 'PROCESSING'].includes(doc.status);
                 return (
@@ -132,43 +191,57 @@ export function ProcessingPage() {
                       <Link
                         to={`/judgments/${doc.id}`}
                         title={doc.title}
-                        className="block truncate font-medium hover:underline"
+                        className="block truncate font-medium text-foreground hover:text-primary hover:underline"
                       >
                         {doc.title}
                       </Link>
-                      <p className="truncate text-[11px] text-muted-foreground">{doc.originalFileName}</p>
+                      <p className="truncate text-[11.5px] text-muted-foreground">{doc.originalFileName}</p>
                     </TableCell>
                     <TableCell>
                       <StatusBadge status={doc.status} />
                     </TableCell>
-                    <TableCell className="text-[11.5px] text-muted-foreground">
+                    <TableCell className="text-[12px] text-muted-foreground">
                       {job ? friendlyProcessingStage(job.stage) : '-'}
-                      {job?.attempts && job.attempts > 1 ? `, retry ${job.attempts}` : ''}
+                      {job?.attempts && job.attempts > 1 ? ` · retry ${job.attempts}` : ''}
                     </TableCell>
                     <TableCell>
-                      <Progress value={job?.progress ?? 0} />
-                      <p className="mt-1 text-[10.5px] text-muted-foreground">{job?.progress ?? 0}%</p>
+                      <div className="flex items-center gap-2.5">
+                        <Progress value={job?.progress ?? 0} className="flex-1" />
+                        <span className="w-9 text-right text-[11.5px] tabular-nums text-muted-foreground">
+                          {job?.progress ?? 0}%
+                        </span>
+                      </div>
                     </TableCell>
-                    <TableCell className="max-w-[280px] text-[11.5px]">
+                    <TableCell className="max-w-[280px] text-[12px]">
                       {doc.processingError ? (
                         <span className="line-clamp-2 text-destructive" title={doc.processingError}>
                           {doc.processingError}
                         </span>
                       ) : (
-                        <span className="text-muted-foreground">-</span>
+                        <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-[11px] text-muted-foreground">
+                    <TableCell className="whitespace-nowrap text-[11.5px] text-muted-foreground">
                       {job ? relativeTime(job.finishedAt ?? job.startedAt ?? job.createdAt) : relativeTime(doc.uploadedAt)}
                     </TableCell>
-                    <TableCell>
-                      <div className="flex gap-1">
+                    <TableCell className="text-right">
+                      <div className="inline-flex justify-end gap-1.5">
                         {active ? (
-                          <Button variant="outline" size="sm" onClick={() => cancel.mutate(doc.id)} loading={cancel.isPending && cancel.variables === doc.id}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => cancel.mutate(doc.id)}
+                            loading={cancel.isPending && cancel.variables === doc.id}
+                          >
                             <Square /> Cancel
                           </Button>
                         ) : (
-                          <Button variant="outline" size="sm" onClick={() => retry.mutate(doc.id)} loading={retry.isPending && retry.variables === doc.id}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => retry.mutate(doc.id)}
+                            loading={retry.isPending && retry.variables === doc.id}
+                          >
                             <RotateCcw /> Retry
                           </Button>
                         )}

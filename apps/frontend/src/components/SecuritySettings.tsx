@@ -116,8 +116,11 @@ export function TwoFactorCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-1.5">
-          <ShieldCheck className="size-4" /> Two-factor authentication
+        <CardTitle className="flex items-center gap-2">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+            <ShieldCheck className="size-4" />
+          </span>
+          Two-factor authentication
         </CardTitle>
         <CardDescription>
           Require a 6-digit code from an authenticator app whenever you sign in.
@@ -132,7 +135,7 @@ export function TwoFactorCard() {
               These single-use codes are shown only once. Each one signs you in if you lose access to your authenticator
               app.
             </Alert>
-            <div className="grid grid-cols-2 gap-1.5 rounded-md border border-border bg-muted/40 p-3 font-mono text-[12px] tracking-wide">
+            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-border bg-muted/40 p-3 font-mono text-[12px] tracking-wide">
               {recoveryCodes.map((value) => (
                 <span key={value}>{value}</span>
               ))}
@@ -151,7 +154,7 @@ export function TwoFactorCard() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
               {setupData.qrSvg ? (
                 <div
-                  className="w-[170px] shrink-0 rounded-md border border-border bg-white p-2 [&>svg]:h-auto [&>svg]:w-full"
+                  className="w-[170px] shrink-0 rounded-lg border border-border bg-white p-2.5 [&>svg]:h-auto [&>svg]:w-full"
                   // QR is generated server-side from the otpauth URL, not user input.
                   dangerouslySetInnerHTML={{ __html: setupData.qrSvg }}
                 />
@@ -211,7 +214,7 @@ export function TwoFactorCard() {
             </div>
 
             {showRegenerate ? (
-              <div className="space-y-2 rounded-md border border-border p-3">
+              <div className="space-y-2.5 rounded-lg border border-border bg-muted/20 p-3.5">
                 <Field label="Authenticator or recovery code" htmlFor="regen-code">
                   <Input
                     id="regen-code"
@@ -243,7 +246,7 @@ export function TwoFactorCard() {
             ) : null}
 
             {showDisable ? (
-              <div className="space-y-2 rounded-md border border-border p-3">
+              <div className="space-y-2.5 rounded-lg border border-border bg-muted/20 p-3.5">
                 <p className="text-[11.5px] text-muted-foreground">
                   Turning off two-factor authentication removes your stored secret and recovery codes.
                 </p>
@@ -307,13 +310,16 @@ export function LinkedAccountsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-1.5">
-          <Link2 className="size-4" /> Connected accounts
+        <CardTitle className="flex items-center gap-2">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+            <Link2 className="size-4" />
+          </span>
+          Connected accounts
         </CardTitle>
         <CardDescription>Sign in quickly using Google or Microsoft instead of a password.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-2">
-        <ul className="divide-y divide-border rounded-md border border-border">
+      <CardContent className="space-y-2.5">
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
           {PROVIDERS.map((provider) => {
             const isConnected = connected.has(provider.code);
             return (

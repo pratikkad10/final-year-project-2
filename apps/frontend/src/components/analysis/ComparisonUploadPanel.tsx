@@ -139,8 +139,8 @@ export function ComparisonUploadPanel({
           if (!disabled && !upload.isPending) handleFiles(event.dataTransfer.files);
         }}
         className={cn(
-          'w-full min-w-0 rounded-md border border-dashed px-3 py-2.5 text-center transition-colors',
-          dragging ? 'border-primary bg-accent/50' : 'border-border bg-muted/20',
+          'w-full min-w-0 rounded-xl border border-dashed px-3 py-3 text-center transition-colors',
+          dragging ? 'border-primary bg-primary/[0.04]' : 'border-border bg-muted/20 hover:bg-muted/35',
         )}
       >
         <div className="flex w-full min-w-0 flex-col items-center gap-1.5">
@@ -197,7 +197,7 @@ export function ComparisonUploadPanel({
         </div>
       ) : null}
 
-      <div className="scrollbar-thin max-h-52 overflow-y-auto rounded-md border border-border">
+      <div className="scrollbar-thin max-h-52 overflow-y-auto rounded-lg border border-border bg-card">
         {isLoading ? (
           <div className="space-y-1 p-2">
             {[0, 1, 2].map((index) => (

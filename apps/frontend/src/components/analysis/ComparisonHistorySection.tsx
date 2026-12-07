@@ -100,15 +100,15 @@ export function ComparisonHistorySection({
             No saved comparisons matched “{search}”.
           </p>
         ) : (
-          <div className="divide-y divide-border rounded-md border border-border">
+          <div className="divide-y divide-border rounded-xl border border-border bg-card">
             {items.map((item) => {
               const isActive = activeComparisonId === item.id;
               return (
                 <div
                   key={item.id}
                   className={cn(
-                    'flex flex-col gap-3 p-3.5 sm:flex-row sm:items-start sm:justify-between',
-                    isActive && 'bg-accent/35',
+                    'flex flex-col gap-3 p-4 transition-colors hover:bg-muted/20 sm:flex-row sm:items-start sm:justify-between',
+                    isActive && 'bg-primary/[0.04]',
                   )}
                 >
                   <div className="min-w-0 flex-1 space-y-1.5">

@@ -1,27 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
-  ArrowUp,
+  ArrowUpRight,
   BookOpen,
   MessageSquare,
   MoreHorizontal,
   Pencil,
   Plus,
-  RotateCcw,
   Settings2,
   ShieldCheck,
-  Square,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api, streamApi } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { formatDateTime, relativeTime } from '@/lib/utils';
-import type { ChatMessageItem, ChatSessionDetail, ChatSessionSummary, CitationItem, DocumentDetail } from '@/types/api';
-import { Alert, Button, Card, CardContent, EmptyState, PageHeader, Skeleton, Spinner } from '@/components/ui/card';
-import { Input, Textarea } from '@/components/ui/input';
+import type { ChatSessionDetail, ChatSessionSummary, CitationItem, DocumentDetail } from '@/types/api';
+import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader, Skeleton } from '@/components/ui/card';
+import { Input, SearchField } from '@/components/ui/input';
+import { Drawer, DrawerBody, DrawerContent, DrawerHeader } from '@/components/ui/drawer';
 import {
   ConfirmDialog,
   Dialog,
@@ -34,20 +34,21 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/overlays';
 import { DocumentPicker } from '@/components/DocumentPicker';
-import { AnswerMarkdown, cleanAnswerText } from '@/components/AnswerMarkdown';
-import { CitationList, openCitation } from '@/components/CitationList';
+import { ChatMessageRow, type LocalChatMessage } from '@/components/assistant/ChatMessageRow';
+import { ChatScopeRail } from '@/components/assistant/ChatScopeRail';
+import { ConversationComposer } from '@/components/assistant/ConversationComposer';
 
-interface StreamingMeta {
-  retrievalNotes?: string[];
-  insufficientEvidence?: boolean;
-  evidenceQuality?: string | null;
-}
-
-type LocalMessage = ChatMessageItem & StreamingMeta;
+const STARTER_PROMPTS = [
+  'What were the main reasons the Supreme Court rejected or allowed the appeal?',
+  'Which findings rest on circumstantial evidence or documentary proof?',
+  'What did the court decide about maintainability and statutory compliance?',
+  'Summarise the arguments made by the petitioner and respondent.',
+];
 
 export function AssistantPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
   const [renameTarget, setRenameTarget] = useState<ChatSessionSummary | null>(null);
   const [renameTitle, setRenameTitle] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ChatSessionSummary | null>(null);
@@ -58,7 +59,8 @@ export function AssistantPage() {
   });
 
   const rename = useMutation({
-    mutationFn: () => api(`/chat/sessions/${renameTarget?.id}`, { method: 'PATCH', json: { title: renameTitle.trim() } }),
+    mutationFn: () =>
+      api(`/chat/sessions/${renameTarget?.id}`, { method: 'PATCH', json: { title: renameTitle.trim() } }),
     onSuccess: () => {
       notify.success('Conversation renamed');
       setRenameTarget(null);
@@ -77,11 +79,21 @@ export function AssistantPage() {
     onError: (err: Error) => notify.error(err),
   });
 
+  const filteredSessions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data?.items ?? []).filter(
+      (session) =>
+        !q ||
+        session.title.toLowerCase().includes(q) ||
+        (session.lastMessage ?? '').toLowerCase().includes(q),
+    );
+  }, [data, search]);
+
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title="Research assistant"
-        description="Ask questions about your judgments. Every reference links directly to the supporting page."
+        description="Ask questions across selected judgments or your entire library. Every citation links directly to the source page."
         breadcrumbs={[{ label: 'Research Assistant' }, { label: 'Chat History' }]}
         actions={
           <Button size="sm" onClick={() => navigate('/assistant/new')}>
@@ -90,13 +102,28 @@ export function AssistantPage() {
         }
       />
 
+      {(data?.items.length ?? 0) > 0 ? (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <SearchField
+            value={search}
+            onChange={setSearch}
+            placeholder="Search conversations by title or message..."
+            containerClassName="w-full sm:max-w-md"
+            aria-label="Search conversations"
+          />
+          <span className="text-[12px] text-muted-foreground">
+            {quantity(filteredSessions.length, 'conversation')}
+          </span>
+        </div>
+      ) : null}
+
       {isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <Skeleton key={index} className="h-20 w-full" />
+        <div className="space-y-3">
+          {['ch-1', 'ch-2', 'ch-3', 'ch-4'].map((key) => (
+            <Skeleton key={key} className="h-24 w-full rounded-xl" />
           ))}
         </div>
-      ) : data?.items.length === 0 ? (
+      ) : (data?.items.length ?? 0) === 0 ? (
         <EmptyState
           title="No conversations yet"
           description="Start a conversation about a judgment, a group of judgments, or your entire library."
@@ -107,42 +134,78 @@ export function AssistantPage() {
             </Button>
           }
         />
+      ) : filteredSessions.length === 0 ? (
+        <EmptyState
+          title="No matching conversations"
+          description={`No conversation matched "${search.trim()}".`}
+          action={
+            <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+              Clear search
+            </Button>
+          }
+        />
       ) : (
-        <div className="space-y-2">
-          {data?.items.map((session) => (
-            <Card key={session.id} className="flex items-start justify-between gap-3 p-4">
-              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => navigate(`/assistant/${session.id}`)}>
-                <p className="truncate text-[13px] font-medium">{session.title}</p>
-                <p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">{session.lastMessage ?? 'No messages yet'}</p>
-                <p className="mt-1.5 flex flex-wrap gap-x-2 text-[10.5px] text-muted-foreground">
+        <div className="grid gap-3">
+          {filteredSessions.map((session) => (
+            <Card
+              key={session.id}
+              className="group flex items-start justify-between gap-4 p-4 transition-all hover:border-primary/35 hover:shadow-[0_4px_12px_-4px_rgba(23,32,51,0.08)] sm:p-5"
+            >
+              <button
+                type="button"
+                className="min-w-0 flex-1 text-left"
+                onClick={() => navigate(`/assistant/${session.id}`)}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="truncate text-[14.5px] font-semibold text-foreground transition-colors group-hover:text-primary">
+                    {session.title}
+                  </p>
+                  <Badge variant="outline">
+                    {session.documentCount ? quantity(session.documentCount, 'judgment') : 'All judgments'}
+                  </Badge>
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-muted-foreground">
+                  {session.lastMessage ?? 'No messages yet — open to ask your first legal question.'}
+                </p>
+                <p className="mt-2 flex flex-wrap items-center gap-x-3 text-[11.5px] text-muted-foreground">
                   <span>{quantity(session.messageCount, 'message')}</span>
-                  <span>| {session.documentCount ? quantity(session.documentCount, 'judgment') : 'All judgments'}</span>
-                  <span>| {relativeTime(session.updatedAt)}</span>
+                  <span title={formatDateTime(session.updatedAt)}>Last active {relativeTime(session.updatedAt)}</span>
                 </p>
               </button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${session.title}`}>
-                    <MoreHorizontal />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  <DropdownMenuItem onSelect={() => navigate(`/assistant/${session.id}`)}>
-                    <MessageSquare /> Open conversation
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      setRenameTarget(session);
-                      setRenameTitle(session.title);
-                    }}
-                  >
-                    <Pencil /> Rename
-                  </DropdownMenuItem>
-                  <DropdownMenuItem destructive onSelect={() => setDeleteTarget(session)}>
-                    <Trash2 /> Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="hidden sm:inline-flex"
+                  onClick={() => navigate(`/assistant/${session.id}`)}
+                >
+                  Open <ArrowUpRight />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${session.title}`}>
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent>
+                    <DropdownMenuItem onSelect={() => navigate(`/assistant/${session.id}`)}>
+                      <MessageSquare /> Open conversation
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setRenameTarget(session);
+                        setRenameTitle(session.title);
+                      }}
+                    >
+                      <Pencil /> Rename
+                    </DropdownMenuItem>
+                    <DropdownMenuItem destructive onSelect={() => setDeleteTarget(session)}>
+                      <Trash2 /> Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </Card>
           ))}
         </div>
@@ -204,10 +267,10 @@ export function NewConversationPage() {
   });
 
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
         title="New conversation"
-        description="Choose which judgments to include, or leave empty to search your entire library."
+        description="Scope your research assistant to specific judgments or leave empty to query your entire library."
         breadcrumbs={[{ label: 'Research Assistant', href: '/assistant' }, { label: 'New Conversation' }]}
         actions={
           <Button variant="outline" size="sm" asChild>
@@ -218,34 +281,48 @@ export function NewConversationPage() {
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">
-        <Card>
-          <CardContent className="space-y-4">
+      <div className="grid gap-5 lg:grid-cols-12">
+        <Card className="lg:col-span-8">
+          <CardContent className="space-y-5 p-5 sm:p-6">
             {preselected ? (
               <Alert variant="info" title="Judgment preselected">
                 {preselected.title}
               </Alert>
             ) : null}
+
             <div className="space-y-1.5">
-              <label htmlFor="conversation-title" className="text-[13px] font-medium">
+              <label htmlFor="conversation-title" className="text-[13px] font-medium text-foreground">
                 Conversation title (optional)
               </label>
               <Input
                 id="conversation-title"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
-                placeholder="Anticipatory bail in financial fraud"
+                placeholder="e.g. Anticipatory bail in financial fraud cases"
               />
             </div>
-            <div>
-              <p className="mb-2 text-[13px] font-medium">Selected judgments</p>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-[13px] font-medium text-foreground">Judgment scope</p>
+                {selected.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelected([])}
+                    className="text-[12px] font-medium text-primary hover:underline"
+                  >
+                    Use entire library
+                  </button>
+                ) : null}
+              </div>
               <DocumentPicker selected={selected} onChange={setSelected} max={50} />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-              <p className="text-[11.5px] text-muted-foreground">
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+              <p className="text-[12px] text-muted-foreground">
                 {selected.length === 0
-                  ? 'No judgment selected. Questions will search your entire library.'
-                  : `${quantity(selected.length, 'judgment')} selected.`}
+                  ? 'No judgment selected — questions will search your entire library.'
+                  : `${quantity(selected.length, 'judgment')} selected for this conversation.`}
               </p>
               <Button onClick={() => create.mutate()} loading={create.isPending}>
                 <Plus /> Start conversation
@@ -254,27 +331,28 @@ export function NewConversationPage() {
           </CardContent>
         </Card>
 
-        <div className="space-y-4">
+        <div className="space-y-4 lg:col-span-4">
           <Card>
-            <CardContent className="space-y-2 text-[12px] text-muted-foreground">
-              <p className="flex items-center gap-1.5 font-medium text-foreground">
+            <CardContent className="space-y-3 p-5 text-[12.5px] text-muted-foreground">
+              <p className="flex items-center gap-2 font-semibold text-foreground">
                 <ShieldCheck className="size-4 text-emerald-600" /> Verified legal research
               </p>
-              <p>Ask clear legal questions about holdings, reasoning, facts, issues, or final orders.</p>
-              <p>Every answer stays grounded in the judgments you select and links directly to the source page.</p>
-              <p>Switch between a single judgment, multiple cases, or your entire library at any time.</p>
+              <p className="leading-relaxed">
+                Ask focused questions about holdings, judicial reasoning, facts, statutory provisions, or final orders.
+              </p>
+              <p className="leading-relaxed">
+                Every inline citation is checked against stored judgment passages and links directly to the PDF page.
+              </p>
             </CardContent>
           </Card>
+
           <Card>
-            <CardContent className="space-y-2 text-[12px] text-muted-foreground">
-              <p className="font-medium text-foreground">Good questions</p>
-              {[
-                'What were the main reasons the Supreme Court rejected the appeal?',
-                'Which findings rest on circumstantial evidence?',
-                'What did the court decide about maintainability?',
-                'Summarise the arguments made by the respondent.',
-              ].map((example) => (
-                <p key={example} className="rounded-md bg-muted/50 px-2.5 py-1.5">
+            <CardContent className="space-y-2.5 p-5 text-[12px] text-muted-foreground">
+              <p className="flex items-center gap-2 font-semibold text-foreground">
+                <Sparkles className="size-4 text-primary" /> Example legal questions
+              </p>
+              {STARTER_PROMPTS.map((example) => (
+                <p key={example} className="rounded-lg border border-border/70 bg-muted/35 px-3 py-2 text-foreground/85">
                   {example}
                 </p>
               ))}
@@ -290,10 +368,11 @@ export function ChatPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [messages, setMessages] = useState<LocalMessage[]>([]);
+  const [messages, setMessages] = useState<LocalChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [railDrawerOpen, setRailDrawerOpen] = useState(false);
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [renameOpen, setRenameOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
@@ -377,7 +456,9 @@ export function ChatPage() {
       {
         onToken: ({ text }) => {
           setMessages((current) =>
-            current.map((message) => (message.id === assistantId ? { ...message, content: message.content + text } : message)),
+            current.map((message) =>
+              message.id === assistantId ? { ...message, content: message.content + text } : message,
+            ),
           );
         },
         onDone: (data) => {
@@ -413,10 +494,10 @@ export function ChatPage() {
     abortRef.current = null;
   };
 
-  const send = async () => {
-    const question = input.trim();
+  const send = async (overrideText?: string) => {
+    const question = (overrideText ?? input).trim();
     if (question.length < 3 || streaming) return;
-    setInput('');
+    if (!overrideText) setInput('');
     const assistantId = `stream-${Date.now()}`;
     const now = new Date().toISOString();
     setMessages((current) => [
@@ -445,7 +526,7 @@ export function ChatPage() {
     await runStream(`/chat/sessions/${id}/messages`, { question }, assistantId);
   };
 
-  const retry = async (message: LocalMessage) => {
+  const retry = async (message: LocalChatMessage) => {
     if (streaming) return;
     const assistantId = `retry-${Date.now()}`;
     setMessages((current) => [
@@ -465,23 +546,40 @@ export function ChatPage() {
     void message;
   };
 
+  const threadCitations = useMemo(() => {
+    const seen = new Set<string>();
+    const collected: CitationItem[] = [];
+    for (const msg of messages) {
+      for (const cite of msg.citations ?? []) {
+        const key = `${cite.chunkId ?? cite.documentId}-${cite.pageNumber ?? ''}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        collected.push(cite);
+      }
+    }
+    return collected;
+  }, [messages]);
+
   if (isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
         <Skeleton className="h-10 w-1/3" />
-        <Skeleton className="h-72 w-full" />
+        <Skeleton className="h-80 w-full rounded-xl" />
       </div>
     );
   }
 
   if (isError || !session) {
     return (
-      <div>
-        <PageHeader title="Conversation" breadcrumbs={[{ label: 'Research Assistant', href: '/assistant' }, { label: 'Conversation' }]} />
+      <div className="space-y-4">
+        <PageHeader
+          title="Conversation"
+          breadcrumbs={[{ label: 'Research Assistant', href: '/assistant' }, { label: 'Conversation' }]}
+        />
         <Alert variant="danger" title="Conversation unavailable">
           {errorText(error, 'This conversation could not be loaded.')}
         </Alert>
-        <Button variant="outline" size="sm" className="mt-3" asChild>
+        <Button variant="outline" size="sm" asChild>
           <Link to="/assistant">Back to conversations</Link>
         </Button>
       </div>
@@ -490,33 +588,39 @@ export function ChatPage() {
 
   const scopeLabel =
     session.documents.length === 0
-      ? 'All judgments in your library'
+      ? 'All judgments in library'
       : session.documents.length === 1
-        ? session.documents[0]?.title
+        ? (session.documents[0]?.title ?? '1 selected judgment')
         : `${session.documents.length} selected judgments`;
 
   return (
-    <div className="flex min-h-[calc(100vh-7rem)] flex-col">
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/80 pb-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
             <Link to="/assistant" className="hover:text-foreground">
               Research Assistant
             </Link>
             <span>/</span>
             <span>Conversation</span>
           </div>
-          <h1 className="mt-1 flex items-center gap-2 truncate text-lg font-semibold">
-            {session.title}
+          <div className="mt-1 flex items-center gap-2">
+            <h1 className="truncate text-[20px] font-semibold tracking-tight text-foreground">{session.title}</h1>
             <Button variant="ghost" size="icon-sm" onClick={() => setRenameOpen(true)} aria-label="Rename conversation">
               <Pencil />
             </Button>
-          </h1>
-          <p className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-            <BookOpen className="size-3.5" /> {scopeLabel} ({quantity(session.messages.length, 'message')})
+          </div>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <BookOpen className="size-3.5" /> {scopeLabel}
+            </span>
+            <span>· {quantity(messages.length, 'message')}</span>
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" className="xl:hidden" onClick={() => setRailDrawerOpen(true)}>
+            <BookOpen /> Scope & sources ({threadCitations.length})
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setDocumentsOpen(true)}>
             <Settings2 /> Selected judgments
           </Button>
@@ -526,103 +630,90 @@ export function ChatPage() {
         </div>
       </div>
 
-      <div className="scrollbar-thin flex-1 space-y-5 overflow-y-auto rounded-lg border border-border bg-card p-4 lg:p-6">
-        {messages.length === 0 ? (
-          <EmptyState
-            title="Ask your first question"
-            description="Answers draw only from your selected judgments and link directly to the supporting page."
-            icon={<MessageSquare className="size-5" />}
-          />
-        ) : (
-          messages.map((message) => (
-            <div key={message.id} className={message.role === 'USER' ? 'flex justify-end' : 'flex justify-start'}>
-              {message.role === 'USER' ? (
-                <div className="max-w-[85%] rounded-lg rounded-br-sm bg-primary px-3.5 py-2.5 text-[13px] text-primary-foreground">
-                  {message.content}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="flex min-h-[calc(100vh-14.5rem)] min-w-0 flex-col gap-3">
+          <Card className="flex-1 overflow-hidden">
+            <div className="scrollbar-thin h-full max-h-[calc(100vh-22rem)] min-h-[360px] space-y-5 overflow-y-auto p-4 sm:p-6">
+              {messages.length === 0 ? (
+                <div className="mx-auto max-w-xl py-8 text-center">
+                  <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+                    <MessageSquare className="size-5" />
+                  </div>
+                  <h2 className="text-[15px] font-semibold text-foreground">Ask your first legal question</h2>
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">
+                    Answers draw strictly from your {session.documents.length ? 'selected judgments' : 'judgment library'} and link every claim to verified page citations.
+                  </p>
+                  <div className="mt-5 grid gap-2 text-left sm:grid-cols-2">
+                    {STARTER_PROMPTS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => void send(prompt)}
+                        className="rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-[12px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-card hover:text-foreground"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
-                <div className="w-full max-w-3xl">
-                  <div className="mb-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                    <span className="font-medium text-foreground/80">Assistant</span>
-                    {message.status === 'STREAMING' ? (
-                      <span className="flex items-center gap-1">
-                        <Spinner className="size-3" /> Drafting response
-                      </span>
-                    ) : null}
-                    {message.createdAt ? <span>{formatDateTime(message.createdAt)}</span> : null}
-                  </div>
-
-                  {message.status === 'FAILED' ? (
-                    <Alert variant="danger" title="The assistant could not complete this answer">
-                      {message.error ?? 'Could not complete this answer.'}
-                      <div className="mt-2">
-                        <Button variant="outline" size="sm" onClick={() => void retry(message)} disabled={streaming}>
-                          <RotateCcw /> Retry
-                        </Button>
-                      </div>
-                    </Alert>
-                  ) : message.content ? (
-                    <AnswerMarkdown
-                      content={message.status === 'STREAMING' ? cleanAnswerText(message.content) : message.content}
-                      citations={message.citations}
-                      onCitationClick={(citation) => openCitation(navigate, citation)}
-                    />
-                  ) : (
-                    <div className="flex items-center gap-2 py-2 text-[12px] text-muted-foreground">
-                      <Spinner /> Reviewing your judgments to prepare an answer
-                    </div>
-                  )}
-
-                  {message.status === 'COMPLETE' ? (
-                    <>
-                      <CitationList citations={message.citations} />
-                      <div className="mt-2 flex items-center gap-2 text-[10.5px] text-muted-foreground">
-                        <ShieldCheck className="size-3" />{' '}
-                        {message.citations.length > 0
-                          ? `Supported by ${quantity(message.citations.length, 'verified source')}. Verify before relying on it.`
-                          : 'Generated from your selected judgments. Verify against the original pages before relying on it.'}
-                      </div>
-                    </>
-                  ) : null}
-                </div>
+                messages.map((message) => (
+                  <ChatMessageRow
+                    key={message.id}
+                    message={message}
+                    streaming={streaming}
+                    onRetry={(msg) => void retry(msg)}
+                  />
+                ))
               )}
+              <div ref={bottomRef} />
             </div>
-          ))
-        )}
-        <div ref={bottomRef} />
-      </div>
+          </Card>
 
-      <div className="mt-3 rounded-lg border border-border bg-card p-3">
-        <Textarea
-          ref={textareaRef}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault();
-              void send();
+          <ConversationComposer
+            textareaRef={textareaRef}
+            value={input}
+            onChange={setInput}
+            onSend={() => void send()}
+            onStop={stop}
+            streaming={streaming}
+            scopeSummary={
+              session.documents.length === 0
+                ? 'All judgments'
+                : quantity(session.documents.length, 'judgment')
             }
-          }}
-          placeholder="Ask a question about the selected judgments"
-          rows={2}
-          disabled={streaming}
-          className="min-h-[52px] resize-none border-0 shadow-none focus-visible:border-0"
-          aria-label="Question"
-        />
-        <div className="mt-1 flex items-center justify-between gap-2">
-          <p className="text-[10.5px] text-muted-foreground">Enter to send, Shift+Enter for a new line. For research reference only, not legal advice.</p>
-          <div className="flex gap-1.5">
-            {streaming ? (
-              <Button variant="outline" size="sm" onClick={stop}>
-                <Square /> Stop
-              </Button>
-            ) : null}
-            <Button size="sm" onClick={() => void send()} disabled={streaming || input.trim().length < 3}>
-              <ArrowUp /> Ask
-            </Button>
+          />
+          <p className="text-center text-[11px] text-muted-foreground">
+            For legal research reference only, not legal advice. Always verify cited passages in the judgment PDF.
+          </p>
+        </div>
+
+        <div className="hidden xl:block">
+          <div className="sticky top-20">
+            <ChatScopeRail
+              documents={session.documents}
+              citations={threadCitations}
+              onEditScope={() => setDocumentsOpen(true)}
+            />
           </div>
         </div>
       </div>
+
+      <Drawer open={railDrawerOpen} onOpenChange={setRailDrawerOpen}>
+        <DrawerContent side="right" className="max-w-md">
+          <DrawerHeader title="Scope & verified sources" description="Judgments included and citations found in this thread." />
+          <DrawerBody>
+            <ChatScopeRail
+              documents={session.documents}
+              citations={threadCitations}
+              onEditScope={() => {
+                setRailDrawerOpen(false);
+                setDocumentsOpen(true);
+              }}
+            />
+          </DrawerBody>
+        </DrawerContent>
+      </Drawer>
 
       <Dialog open={documentsOpen} onOpenChange={setDocumentsOpen}>
         <DialogContent>

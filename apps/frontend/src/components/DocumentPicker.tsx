@@ -106,7 +106,7 @@ export function DocumentSelect({
           aria-label={ariaLabel}
           onClick={() => setOpen((prev) => !prev)}
           className={cn(
-            'flex h-10 w-full min-w-0 items-center justify-between gap-2.5 rounded-md border bg-card px-3 text-left text-[13px] shadow-sm transition-colors hover:border-border/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'flex h-10 w-full min-w-0 items-center justify-between gap-2.5 rounded-lg border bg-card px-3 text-left text-[13px] shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors hover:border-border/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             open ? 'border-primary ring-2 ring-primary/20' : 'border-input',
           )}
         >
@@ -143,7 +143,7 @@ export function DocumentSelect({
             }}
             aria-label="Clear selected judgment"
             title="Clear selection"
-            className="flex h-10 w-9 shrink-0 items-center justify-center rounded-md border border-input bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-input bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <X className="size-4" />
           </button>
@@ -151,7 +151,7 @@ export function DocumentSelect({
       </div>
 
       {open ? (
-        <div className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-lg border border-border bg-card shadow-xl">
+        <div className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-xl border border-border bg-card shadow-xl">
           <div className="border-b border-border bg-muted/30 p-2">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -304,7 +304,7 @@ export function DocumentPicker({
         ) : null}
       </div>
 
-      <div className={cn('scrollbar-thin mt-2 overflow-y-auto rounded-md border border-border', listMaxHeightClass)}>
+      <div className={cn('scrollbar-thin mt-2 overflow-y-auto rounded-lg border border-border bg-card', listMaxHeightClass)}>
         {isLoading ? (
           <div className="space-y-1 p-2">
             {[0, 1, 2].map((index) => (
