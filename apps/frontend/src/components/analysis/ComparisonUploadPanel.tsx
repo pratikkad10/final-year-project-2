@@ -126,7 +126,7 @@ export function ComparisonUploadPanel({
   }, [documents, query]);
 
   return (
-    <div className="space-y-2.5">
+    <div className="w-full min-w-0 space-y-2.5">
       <div
         onDragOver={(event) => {
           event.preventDefault();
@@ -139,26 +139,26 @@ export function ComparisonUploadPanel({
           if (!disabled && !upload.isPending) handleFiles(event.dataTransfer.files);
         }}
         className={cn(
-          'rounded-md border border-dashed px-3 py-2.5 text-center transition-colors',
+          'w-full min-w-0 rounded-md border border-dashed px-3 py-2.5 text-center transition-colors',
           dragging ? 'border-primary bg-accent/50' : 'border-border bg-muted/20',
         )}
       >
-        <div className="flex flex-col items-center gap-1.5">
+        <div className="flex w-full min-w-0 flex-col items-center gap-1.5">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="w-full"
+            className="w-full min-w-0 px-2.5 text-[12.5px]"
             disabled={disabled || upload.isPending}
             loading={upload.isPending}
             onClick={() => inputRef.current?.click()}
             aria-label="Upload PDFs for comparison"
           >
-            <UploadCloud className="size-3.5" />
-            {upload.isPending ? 'Uploading PDFs...' : 'Upload PDFs for comparison'}
+            {!upload.isPending ? <UploadCloud className="size-3.5" /> : null}
+            <span className="truncate">{upload.isPending ? 'Uploading PDFs...' : 'Upload PDFs to compare'}</span>
           </Button>
-          <p className="text-[10.5px] text-muted-foreground">
-            Kept separate from your Judgment Library (up to 10 PDFs at once)
+          <p className="w-full break-words text-[10.5px] leading-snug text-muted-foreground">
+            Kept separate from your library (up to 10 PDFs).
           </p>
         </div>
         <input

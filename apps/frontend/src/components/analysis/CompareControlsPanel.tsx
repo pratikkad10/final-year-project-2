@@ -82,42 +82,53 @@ export function CompareControlsPanel({
   const maxReadyIds = activePoolReady.slice(0, 10).map((doc) => doc.id);
 
   return (
-    <Card>
-      <CardHeader className="space-y-2 pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle>Judgments to compare</CardTitle>
-          <Badge variant={selected.length >= 2 ? 'primary' : 'outline'}>
+    <Card className="w-full min-w-0 overflow-hidden">
+      <CardHeader className="min-w-0 space-y-2 px-4 pb-3">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <CardTitle className="truncate">Judgments to compare</CardTitle>
+          <Badge variant={selected.length >= 2 ? 'primary' : 'outline'} className="shrink-0">
             {selected.length}/10 selected
           </Badge>
         </div>
-        <p className="text-[11.5px] text-muted-foreground">
+        <p className="text-[11.5px] leading-snug text-muted-foreground">
           Upload judgments here to compare independently, or include cases from your Judgment Library.
         </p>
 
-        <div className="grid gap-2 pt-1">
+        <div className="flex w-full min-w-0 flex-col gap-2 pt-1">
           <Button
             type="button"
+            className="w-full min-w-0"
             onClick={onRunManual}
             loading={manualLoading}
             disabled={!canManual}
             aria-label="Compare side by side"
           >
-            <Columns3 /> Compare side by side {selected.length >= 2 ? `(${selected.length})` : ''}
+            {!manualLoading ? <Columns3 /> : null}
+            <span className="truncate">
+              Compare side by side {selected.length >= 2 ? `(${selected.length})` : ''}
+            </span>
           </Button>
-          <div className="flex gap-2">
+          <div className="flex w-full min-w-0 flex-wrap gap-2">
             <Button
               type="button"
               variant="outline"
-              className="flex-1"
+              className="min-w-0 flex-1"
               onClick={onRunAi}
               loading={streaming}
               disabled={!canAi}
               aria-label="Detailed comparison"
             >
-              <GitCompareArrows /> Detailed comparison
+              {!streaming ? <GitCompareArrows /> : null}
+              <span className="truncate">{streaming ? 'Comparing...' : 'Detailed comparison'}</span>
             </Button>
             {streaming ? (
-              <Button type="button" variant="outline" onClick={onStopAi} aria-label="Stop comparison">
+              <Button
+                type="button"
+                variant="outline"
+                className="shrink-0 px-3"
+                onClick={onStopAi}
+                aria-label="Stop comparison"
+              >
                 <Square /> Stop
               </Button>
             ) : null}
@@ -130,7 +141,7 @@ export function CompareControlsPanel({
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-3 border-t border-border/70 pt-3">
+      <CardContent className="min-w-0 space-y-3 border-t border-border/70 px-4 pt-3">
         <div className="space-y-1">
           <label htmlFor="compare-focus" className="text-[11.5px] font-medium text-muted-foreground">
             Focus (optional)
@@ -149,15 +160,15 @@ export function CompareControlsPanel({
             {selected.map((id) => (
               <span
                 key={`chip-${id}`}
-                className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-muted/50 px-2 py-0.5 text-[11px]"
+                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-border bg-muted/50 px-2 py-0.5 text-[11px]"
               >
-                <span className="max-w-[190px] truncate">{titleById.get(id) ?? 'Selected judgment'}</span>
+                <span className="min-w-0 truncate">{titleById.get(id) ?? 'Selected judgment'}</span>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => onChange(selected.filter((item) => item !== id))}
                   aria-label={`Remove ${titleById.get(id) ?? id}`}
-                  className="text-muted-foreground hover:text-foreground"
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
                 >
                   <X className="size-3" />
                 </button>
@@ -166,13 +177,17 @@ export function CompareControlsPanel({
           </div>
         ) : null}
 
-        <Tabs value={sourceTab} onValueChange={(value) => setSourceTab(value as 'comparison' | 'library')}>
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="comparison">
-              Comparison uploads ({comparisonDocuments.length})
+        <Tabs
+          value={sourceTab}
+          onValueChange={(value) => setSourceTab(value as 'comparison' | 'library')}
+          className="w-full min-w-0"
+        >
+          <TabsList className="grid h-auto w-full min-w-0 grid-cols-2">
+            <TabsTrigger value="comparison" className="min-w-0 truncate px-2 py-1.5 text-[12px]">
+              Uploaded ({comparisonDocuments.length})
             </TabsTrigger>
-            <TabsTrigger value="library">
-              From library ({libraryDocuments.length})
+            <TabsTrigger value="library" className="min-w-0 truncate px-2 py-1.5 text-[12px]">
+              Library ({libraryDocuments.length})
             </TabsTrigger>
           </TabsList>
 
@@ -203,7 +218,7 @@ export function CompareControlsPanel({
             </div>
           ) : null}
 
-          <TabsContent value="comparison" className="mt-2">
+          <TabsContent value="comparison" className="mt-2 w-full min-w-0">
             <ComparisonUploadPanel
               documents={comparisonDocuments}
               isLoading={comparisonLoading}
@@ -221,7 +236,7 @@ export function CompareControlsPanel({
             />
           </TabsContent>
 
-          <TabsContent value="library" className="mt-2">
+          <TabsContent value="library" className="mt-2 w-full min-w-0">
             <DocumentPicker
               selected={selected}
               onChange={onChange}

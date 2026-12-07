@@ -526,12 +526,12 @@ describe('ComparePage comparison history', () => {
     renderCompare();
 
     expect(await screen.findByRole('button', { name: 'Upload PDFs for comparison' }, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Comparison uploads (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'From library (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Uploaded (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Library (1)' })).toBeInTheDocument();
     expect(screen.getByText('Rohan Deshmukh v. State of Karnataka')).toBeInTheDocument();
     expect(screen.queryByText('State v. Independent Library Matter')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'From library (1)' }));
+    await user.click(screen.getByRole('tab', { name: 'Library (1)' }));
     expect(await screen.findByText('State v. Independent Library Matter')).toBeInTheDocument();
     expect(screen.queryByText('Rohan Deshmukh v. State of Karnataka')).not.toBeInTheDocument();
   });

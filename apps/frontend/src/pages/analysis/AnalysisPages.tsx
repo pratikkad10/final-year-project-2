@@ -1075,7 +1075,7 @@ export function ComparePage() {
           ) : undefined
         }
       />
-      <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">
           <CompareControlsPanel
             selected={selected}
