@@ -10,6 +10,7 @@ import {
 import type { Response } from 'express';
 import { prisma } from '../../config/prisma';
 import { NotFoundError } from '../../utils/errors';
+import { assertProjectAccess } from '../research/share.service';
 
 export interface ReportData {
   project: {
@@ -38,13 +39,27 @@ export interface ReportData {
     note: string | null;
   }>;
   notes: Array<{ id: string; title: string; content: string; updatedAt: Date }>;
+  precedents?: Array<{
+    sourceDocumentTitle: string;
+    citedCaseName: string;
+    relationshipType: string;
+    pageNumber: number | null;
+  }>;
+  timeline?: Array<{
+    documentTitle: string;
+    dateText: string | null;
+    eventDate: Date | null;
+    description: string;
+    pageNumber: number | null;
+  }>;
   generatedAt: Date;
   executiveSummary: string;
 }
 
 export async function buildReportData(userId: string, projectId: string): Promise<ReportData> {
-  const project = await prisma.researchProject.findFirst({
-    where: { id: projectId, ownerId: userId },
+  await assertProjectAccess(userId, projectId, 'VIEWER');
+  const project = await prisma.researchProject.findUnique({
+    where: { id: projectId },
     include: {
       documents: {
         include: { document: { include: { metadata: true } } },
@@ -58,6 +73,25 @@ export async function buildReportData(userId: string, projectId: string): Promis
     },
   });
   if (!project) throw new NotFoundError('Research project');
+
+  const docIds = project.documents.filter((d) => !d.document.deletedAt).map((d) => d.document.id);
+  const docTitleMap = new Map(project.documents.map((d) => [d.document.id, d.document.title]));
+  const [precedentRows, timelineRows] =
+    docIds.length > 0
+      ? await Promise.all([
+          prisma.caseRelationship.findMany({
+            where: { sourceDocumentId: { in: docIds } },
+            include: { sourceDocument: { select: { title: true } } },
+            orderBy: { createdAt: 'asc' },
+            take: 60,
+          }),
+          prisma.legalTimelineEvent.findMany({
+            where: { documentId: { in: docIds } },
+            orderBy: [{ eventDate: 'asc' }, { pageNumber: 'asc' }],
+            take: 80,
+          }),
+        ])
+      : [[], []];
 
   const citedTitles = Array.from(new Set(project.savedCitations.map((c) => c.document.title)));
   const executiveSummary =
@@ -74,14 +108,16 @@ export async function buildReportData(userId: string, projectId: string): Promis
       description: project.description,
       createdAt: project.createdAt,
     },
-    documents: project.documents.map((d) => ({
-      id: d.document.id,
-      title: d.document.title,
-      court: d.document.metadata?.court ?? null,
-      caseNumber: d.document.metadata?.caseNumber ?? null,
-      decisionDate: d.document.metadata?.decisionDate ?? null,
-      pageCount: d.document.pageCount,
-    })),
+    documents: project.documents
+      .filter((d) => !d.document.deletedAt)
+      .map((d) => ({
+        id: d.document.id,
+        title: d.document.title,
+        court: d.document.metadata?.court ?? null,
+        caseNumber: d.document.metadata?.caseNumber ?? null,
+        decisionDate: d.document.metadata?.decisionDate ?? null,
+        pageCount: d.document.pageCount,
+      })),
     citations: project.savedCitations.map((c) => ({
       id: c.id,
       documentTitle: c.document.title,
@@ -96,6 +132,122 @@ export async function buildReportData(userId: string, projectId: string): Promis
       title: n.title,
       content: n.content,
       updatedAt: n.updatedAt,
+    })),
+    precedents: precedentRows.map((p) => ({
+      sourceDocumentTitle: p.sourceDocument.title,
+      citedCaseName: p.citedCaseName,
+      relationshipType: p.relationshipType,
+      pageNumber: p.pageNumber,
+    })),
+    timeline: timelineRows.map((t) => ({
+      documentTitle: docTitleMap.get(t.documentId) ?? 'Judgment',
+      dateText: t.dateText,
+      eventDate: t.eventDate,
+      description: t.description,
+      pageNumber: t.pageNumber,
+    })),
+    generatedAt: new Date(),
+    executiveSummary,
+  };
+}
+
+export async function buildPublicReportData(projectId: string): Promise<ReportData> {
+  const project = await prisma.researchProject.findUnique({
+    where: { id: projectId },
+    include: {
+      documents: {
+        include: { document: { include: { metadata: true } } },
+        orderBy: { addedAt: 'asc' },
+      },
+      savedCitations: {
+        include: { document: { include: { metadata: true } } },
+        orderBy: { createdAt: 'asc' },
+      },
+      notes: { orderBy: { updatedAt: 'asc' } },
+    },
+  });
+  if (!project) throw new NotFoundError('Shared project');
+
+  const activeDocs = project.documents.filter((d) => !d.document.deletedAt);
+  const docIds = activeDocs.map((d) => d.document.id);
+  const docTitleMap = new Map(activeDocs.map((d) => [d.document.id, d.document.title]));
+  const [precedentRows, timelineRows] =
+    project.publicShowTimeline && docIds.length > 0
+      ? await Promise.all([
+          prisma.caseRelationship.findMany({
+            where: { sourceDocumentId: { in: docIds } },
+            include: { sourceDocument: { select: { title: true } } },
+            orderBy: { createdAt: 'asc' },
+            take: 60,
+          }),
+          prisma.legalTimelineEvent.findMany({
+            where: { documentId: { in: docIds } },
+            orderBy: [{ eventDate: 'asc' }, { pageNumber: 'asc' }],
+            take: 80,
+          }),
+        ])
+      : [[], []];
+
+  const documents = project.publicShowJudgments
+    ? activeDocs.map((d) => ({
+        id: d.document.id,
+        title: d.document.title,
+        court: d.document.metadata?.court ?? null,
+        caseNumber: d.document.metadata?.caseNumber ?? null,
+        decisionDate: d.document.metadata?.decisionDate ?? null,
+        pageCount: d.document.pageCount,
+      }))
+    : [];
+
+  const citations = project.publicShowCitations
+    ? project.savedCitations.map((c) => ({
+        id: c.id,
+        documentTitle: c.document.title,
+        court: c.document.metadata?.court ?? null,
+        pageNumber: c.pageNumber,
+        paragraphNumber: c.paragraphNumber,
+        excerpt: c.excerpt,
+        note: c.note,
+      }))
+    : [];
+
+  const notes = project.publicShowNotes
+    ? project.notes.map((n) => ({
+        id: n.id,
+        title: n.title,
+        content: n.content,
+        updatedAt: n.updatedAt,
+      }))
+    : [];
+
+  const executiveSummary =
+    project.description?.trim() ||
+    `Shared Case Compass Dossier containing ${documents.length} judgment(s), ${citations.length} verified citation(s), and ${notes.length} note(s).`;
+
+  return {
+    project: {
+      id: project.id,
+      name: project.name,
+      status: project.status,
+      question: project.question,
+      description: project.description,
+      createdAt: project.createdAt,
+    },
+    documents,
+    citations,
+    notes,
+    precedents: precedentRows.map((p) => ({
+      sourceDocumentTitle: p.sourceDocument.title,
+      citedCaseName: p.citedCaseName,
+      relationshipType: p.relationshipType,
+      pageNumber: p.pageNumber,
+    })),
+    timeline: timelineRows.map((t) => ({
+      documentTitle: docTitleMap.get(t.documentId) ?? 'Judgment',
+      dateText: t.dateText,
+      eventDate: t.eventDate,
+      description: t.description,
+      pageNumber: t.pageNumber,
     })),
     generatedAt: new Date(),
     executiveSummary,
@@ -567,6 +719,45 @@ export function streamPdfReport(res: Response, data: ReportData, safeName: strin
     });
   }
 
+  if (data.precedents && data.precedents.length > 0) {
+    drawSectionHeading('Precedent references & treatment', `${data.precedents.length} links`);
+    data.precedents.slice(0, 40).forEach((p) => {
+      ensureSpace(30);
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(9)
+        .fillColor(PDF_COLORS.navy)
+        .text(`${p.sourceDocumentTitle} -> ${p.citedCaseName}`, left, doc.y, { width: contentWidth });
+      doc
+        .font('Helvetica')
+        .fontSize(8)
+        .fillColor(PDF_COLORS.muted)
+        .text(`${p.relationshipType}  •  Page ${p.pageNumber ?? 'n/a'}`, left, doc.y + 1, { width: contentWidth });
+      doc.y += 8;
+    });
+  }
+
+  if (data.timeline && data.timeline.length > 0) {
+    drawSectionHeading('Consolidated matter timeline', `${data.timeline.length} events`);
+    data.timeline.slice(0, 50).forEach((ev) => {
+      ensureSpace(34);
+      const dateStr = ev.dateText || (ev.eventDate ? formatDate(ev.eventDate) : 'Date unrecorded');
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(9)
+        .fillColor(PDF_COLORS.navy)
+        .text(`${dateStr}  —  ${ev.documentTitle} (Page ${ev.pageNumber ?? 'n/a'})`, left, doc.y, {
+          width: contentWidth,
+        });
+      doc
+        .font('Helvetica')
+        .fontSize(8.5)
+        .fillColor(PDF_COLORS.slateText)
+        .text(ev.description, left + 8, doc.y + 2, { width: contentWidth - 8, lineGap: 1.5 });
+      doc.y += 8;
+    });
+  }
+
   // --- Running Page Headers & Footers ---
   const range = doc.bufferedPageRange();
   for (let i = 0; i < range.count; i++) {
@@ -703,6 +894,35 @@ export async function docxReportBuffer(data: ReportData): Promise<Buffer> {
           ],
         }),
         ...(c.note ? [new Paragraph({ children: [new TextRun({ text: `Note: ${c.note}` })] })] : []),
+      );
+    });
+  }
+
+  if (data.precedents && data.precedents.length > 0) {
+    children.push(new Paragraph({ text: 'Precedent references & treatment', heading: HeadingLevel.HEADING_1 }));
+    data.precedents.slice(0, 40).forEach((p) => {
+      children.push(
+        new Paragraph({
+          children: [
+            new TextRun({ text: `${p.sourceDocumentTitle} -> ${p.citedCaseName}`, bold: true }),
+            new TextRun({ text: ` (${p.relationshipType}, page ${p.pageNumber ?? 'n/a'})` }),
+          ],
+        }),
+      );
+    });
+  }
+
+  if (data.timeline && data.timeline.length > 0) {
+    children.push(new Paragraph({ text: 'Consolidated matter timeline', heading: HeadingLevel.HEADING_1 }));
+    data.timeline.slice(0, 50).forEach((ev) => {
+      const dateStr = ev.dateText || (ev.eventDate ? formatDate(ev.eventDate) : 'Date unrecorded');
+      children.push(
+        new Paragraph({
+          children: [
+            new TextRun({ text: `${dateStr} — ${ev.documentTitle} (Page ${ev.pageNumber ?? 'n/a'}): `, bold: true }),
+            new TextRun({ text: ev.description }),
+          ],
+        }),
       );
     });
   }

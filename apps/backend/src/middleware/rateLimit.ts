@@ -31,3 +31,23 @@ export const aiLimiter = rateLimit({
   skip,
   message: { error: { code: 'RATE_LIMITED', message: 'Too many AI requests. Please wait a moment.' } },
 });
+
+export const publicShareLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip,
+  message: { error: { code: 'RATE_LIMITED', message: 'Too many requests to this shared project link.' } },
+});
+
+export const publicPinLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip,
+  message: {
+    error: { code: 'RATE_LIMITED', message: 'Too many passcode attempts. Try again in 15 minutes.' },
+  },
+});

@@ -84,6 +84,7 @@ const envSchema = z.object({
   S3_SECRET_KEY: z.string().optional().default(''),
   AWS_SECRET_ACCESS_KEY: z.string().optional().default(''),
   S3_BUCKET: z.string().optional().default(''),
+  AWS_S3_BUCKET: z.string().optional().default(''),
   BUCKET_NAME: z.string().optional().default(''),
   S3_REGION: z.string().optional().default(''),
   AWS_REGION: z.string().optional().default(''),
@@ -165,7 +166,7 @@ function parseS3Config(input: typeof raw) {
     S3_USE_SSL: useSSL,
     S3_ACCESS_KEY: input.S3_ACCESS_KEY || input.AWS_ACCESS_KEY_ID || 'legaladmin',
     S3_SECRET_KEY: input.S3_SECRET_KEY || input.AWS_SECRET_ACCESS_KEY || 'legaladmin123',
-    S3_BUCKET: input.S3_BUCKET || input.BUCKET_NAME || 'legal-judgments',
+    S3_BUCKET: input.S3_BUCKET || input.AWS_S3_BUCKET || input.BUCKET_NAME || 'legal-judgments',
     S3_REGION: input.S3_REGION || input.AWS_REGION || 'us-east-1',
     s3ForcePathStyle: input.S3_FORCE_PATH_STYLE ?? input.AWS_S3_FORCE_PATH_STYLE ?? true,
   };

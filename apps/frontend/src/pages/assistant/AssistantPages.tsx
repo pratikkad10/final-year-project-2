@@ -244,9 +244,24 @@ export function AssistantPage() {
 export function NewConversationPage() {
   const [params] = useSearchParams();
   const documentId = params.get('documentId');
+  const documentIdsParam = params.get('documentIds');
+  const projectIdParam = params.get('projectId');
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
-  const [selected, setSelected] = useState<string[]>(documentId ? [documentId] : []);
+  const [selected, setSelected] = useState<string[]>(() => {
+    if (documentIdsParam) {
+      const ids = Array.from(
+        new Set(
+          documentIdsParam
+            .split(',')
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ),
+      ).slice(0, 50);
+      if (ids.length > 0) return ids;
+    }
+    return documentId ? [documentId] : [];
+  });
   const [selectionWarning, setSelectionWarning] = useState(false);
   const scopeSectionRef = useRef<HTMLDivElement | null>(null);
 
@@ -263,6 +278,7 @@ export function NewConversationPage() {
         json: {
           title: title.trim() || undefined,
           documentIds,
+          ...(projectIdParam ? { projectId: projectIdParam } : {}),
         },
       }),
     onSuccess: (session) => navigate(`/assistant/${session.id}`),
@@ -303,7 +319,11 @@ export function NewConversationPage() {
       <div className="grid gap-5 lg:grid-cols-12">
         <Card className="lg:col-span-8">
           <CardContent className="space-y-5 p-5 sm:p-6">
-            {preselected ? (
+            {projectIdParam ? (
+              <Alert variant="info" title="Scoped to Research Project">
+                {quantity(selected.length, 'project judgment')} preselected. Start the conversation to link this discussion directly to your project.
+              </Alert>
+            ) : preselected ? (
               <Alert variant="info" title="Judgment preselected">
                 {preselected.title}
               </Alert>
@@ -647,7 +667,15 @@ export function ChatPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/80 pb-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+            {session.projectId && session.projectName ? (
+              <>
+                <Link to={`/workspace/projects/${session.projectId}`} className="font-medium text-[var(--color-link)] hover:underline">
+                  {session.projectName}
+                </Link>
+                <span>/</span>
+              </>
+            ) : null}
             <Link to="/assistant" className="hover:text-foreground">
               Research Assistant
             </Link>

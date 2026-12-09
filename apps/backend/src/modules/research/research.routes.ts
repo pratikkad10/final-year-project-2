@@ -20,9 +20,12 @@ import {
   updateNote,
   updateProject,
 } from './research.service';
+import { getProjectMatterIntelligence, linkResourceToProject, refreshProjectIntelligence } from './matter.service';
+import { shareRouter } from './share.routes';
 
 export const researchRouter = Router();
 researchRouter.use(authenticate, requireVerified);
+researchRouter.use(shareRouter);
 
 const projectSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -178,5 +181,36 @@ researchRouter.delete(
     const user = currentUser(req);
     await deleteCitation(user.id, req.params.id);
     res.status(204).end();
+  }),
+);
+
+researchRouter.get(
+  '/projects/:id/intelligence',
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    res.json(await getProjectMatterIntelligence(user.id, req.params.id));
+  }),
+);
+
+researchRouter.post(
+  '/projects/:id/intelligence/refresh',
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    res.json(await refreshProjectIntelligence(user.id, req.params.id));
+  }),
+);
+
+researchRouter.post(
+  '/projects/:id/links',
+  validate(
+    z.object({
+      chatSessionId: z.string().uuid().optional(),
+      comparisonId: z.string().uuid().optional(),
+      action: z.enum(['attach', 'detach']).optional(),
+    }),
+  ),
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    res.json(await linkResourceToProject(user.id, req.params.id, req.body));
   }),
 );

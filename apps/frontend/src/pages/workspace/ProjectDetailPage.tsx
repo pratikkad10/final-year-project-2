@@ -7,19 +7,29 @@ import {
   ExternalLink,
   FileDown,
   FileText,
+  Globe,
   NotebookPen,
   Pencil,
   Plus,
   Scale,
+  Share2,
   StickyNote,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { notify, quantity } from '@/lib/notify';
 import { api, apiUrl, getAccessToken } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { downloadBlob, formatDate, relativeTime, titleCase, truncate } from '@/lib/utils';
-import type { DocumentStatus, ResearchNote, SavedCitation } from '@/types/api';
+import type {
+  DocumentStatus,
+  ProjectEffectiveRole,
+  ProjectMatterIntelligence,
+  ProjectPublicAccess,
+  ResearchNote,
+  SavedCitation,
+} from '@/types/api';
 import {
   Alert,
   Button,
@@ -55,8 +65,12 @@ import {
   TabsTrigger,
 } from '@/components/ui/overlays';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Drawer, DrawerBody, DrawerContent, DrawerHeader } from '@/components/ui/drawer';
 import { DocumentPicker } from '@/components/DocumentPicker';
 import { openCitation } from '@/components/CitationList';
+import { ShareProjectDialog } from '@/components/workspace/ShareProjectDialog';
+import { ProjectMatterTabs } from '@/components/workspace/ProjectMatterTabs';
+import { ProjectCommentsPanel } from '@/components/workspace/ProjectCommentsPanel';
 
 interface ProjectDetail {
   id: string;
@@ -64,6 +78,12 @@ interface ProjectDetail {
   description: string | null;
   question: string | null;
   status: 'ACTIVE' | 'ARCHIVED' | 'COMPLETED';
+  myRole?: ProjectEffectiveRole;
+  isOwner?: boolean;
+  owner?: { id: string; fullName: string; email: string };
+  publicAccess?: ProjectPublicAccess;
+  memberCount?: number;
+  commentCount?: number;
   createdAt: string;
   updatedAt: string;
   documents: Array<{
@@ -77,6 +97,18 @@ interface ProjectDetail {
   }>;
   notes: ResearchNote[];
   citations: SavedCitation[];
+}
+
+interface ProjectDocumentPreviewData {
+  id: string;
+  title: string;
+  pageCount: number;
+  court: string | null;
+  caseNumber: string | null;
+  decisionDate: string | null;
+  judges: string[];
+  summary: { caseOverview?: string; decision?: string } | null;
+  savedCitations: Array<{ id: string; pageNumber: number | null; paragraphNumber: number | null; excerpt: string; note: string | null }>;
 }
 
 async function fetchReport(projectId: string, format: 'pdf' | 'docx' | 'csv', name: string) {
@@ -108,12 +140,26 @@ export function ProjectDetailPage() {
   const [form, setForm] = useState({ name: '', description: '', question: '', status: 'ACTIVE' });
   const [noteForm, setNoteForm] = useState({ title: '', content: '' });
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [previewDocId, setPreviewDocId] = useState<string | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
 
   const { data: project, isLoading, isError, error } = useQuery({
     queryKey: ['projects', id],
     queryFn: () => api<ProjectDetail>(`/research/projects/${id}`),
     enabled: Boolean(id),
+  });
+
+  const intelligenceQuery = useQuery({
+    queryKey: ['projects', id, 'intelligence'],
+    queryFn: () => api<ProjectMatterIntelligence>(`/research/projects/${id}/intelligence`),
+    enabled: Boolean(id) && Boolean(project),
+  });
+
+  const docPreviewQuery = useQuery({
+    queryKey: ['projects', id, 'doc-preview', previewDocId],
+    queryFn: () => api<ProjectDocumentPreviewData>(`/research/projects/${id}/documents/${previewDocId}/preview`),
+    enabled: Boolean(id) && Boolean(previewDocId),
   });
 
   const update = useMutation({
@@ -235,6 +281,26 @@ export function ProjectDetailPage() {
     );
   }
 
+  const myRole: ProjectEffectiveRole = project.myRole ?? 'OWNER';
+  const isOwner = project.isOwner ?? myRole === 'OWNER';
+  const canEdit = myRole === 'OWNER' || myRole === 'EDITOR';
+
+  const downloadProjectDocument = async (docId: string, title: string) => {
+    try {
+      const token = getAccessToken();
+      const response = await fetch(apiUrl(`/research/projects/${id}/documents/${docId}/download`), {
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+      });
+      if (!response.ok) throw new Error('Could not download judgment');
+      const blob = await response.blob();
+      const safe = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'judgment';
+      downloadBlob(blob, `${safe}.pdf`);
+    } catch (err) {
+      notify.error(err);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -242,15 +308,34 @@ export function ProjectDetailPage() {
         description={project.question ?? project.description ?? undefined}
         breadcrumbs={[{ label: 'Research Workspace', href: '/workspace/projects' }, { label: project.name }]}
         meta={
-          project.status !== 'ACTIVE' ? (
-            <span className="text-[12px] font-medium text-muted-foreground">{titleCase(project.status)}</span>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
+            {project.status !== 'ACTIVE' ? (
+              <span className="font-medium text-foreground">{titleCase(project.status)}</span>
+            ) : null}
+            {!isOwner && project.owner ? (
+              <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                <Users className="size-3.5" /> Shared by {project.owner.fullName} ({myRole.toLowerCase()})
+              </span>
+            ) : (project.memberCount ?? 0) > 0 || (project.publicAccess && project.publicAccess !== 'DISABLED') ? (
+              <span className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-sky)]">
+                <Globe className="size-3.5" />
+                {project.publicAccess && project.publicAccess !== 'DISABLED' ? 'Public link active' : ''}
+                {project.publicAccess && project.publicAccess !== 'DISABLED' && (project.memberCount ?? 0) > 0 ? ' · ' : ''}
+                {(project.memberCount ?? 0) > 0 ? quantity(project.memberCount ?? 0, 'collaborator') : ''}
+              </span>
+            ) : null}
+          </div>
         }
         actions={
           <>
             <Button variant="outline" size="pill-sm" onClick={() => navigate('/workspace/projects')}>
               <ArrowLeft /> Projects
             </Button>
+            {isOwner ? (
+              <Button size="pill-sm" onClick={() => setShareOpen(true)}>
+                <Share2 /> Share
+              </Button>
+            ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="pill-sm" loading={Boolean(exporting)}>
@@ -270,24 +355,28 @@ export function ProjectDetailPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button
-              variant="outline"
-              size="pill-sm"
-              onClick={() => {
-                setForm({
-                  name: project.name,
-                  description: project.description ?? '',
-                  question: project.question ?? '',
-                  status: project.status,
-                });
-                setEditOpen(true);
-              }}
-            >
-              <Pencil /> Edit
-            </Button>
-            <Button variant="ghost" size="pill-sm" className="text-destructive" onClick={() => setDeleteOpen(true)}>
-              <Trash2 /> Delete
-            </Button>
+            {canEdit ? (
+              <Button
+                variant="outline"
+                size="pill-sm"
+                onClick={() => {
+                  setForm({
+                    name: project.name,
+                    description: project.description ?? '',
+                    question: project.question ?? '',
+                    status: project.status,
+                  });
+                  setEditOpen(true);
+                }}
+              >
+                <Pencil /> Edit
+              </Button>
+            ) : null}
+            {isOwner ? (
+              <Button variant="ghost" size="pill-sm" className="text-destructive" onClick={() => setDeleteOpen(true)}>
+                <Trash2 /> Delete
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -310,9 +399,11 @@ export function ProjectDetailPage() {
           <Card className="overflow-hidden">
             <CardHeader className="flex-row items-center justify-between">
               <CardTitle>Supporting judgments</CardTitle>
-              <Button variant="outline" size="pill-sm" onClick={() => setAddDocsOpen(true)}>
-                <Plus /> Add judgments
-              </Button>
+              {canEdit ? (
+                <Button variant="outline" size="pill-sm" onClick={() => setAddDocsOpen(true)}>
+                  <Plus /> Add judgments
+                </Button>
+              ) : null}
             </CardHeader>
             {project.documents.length === 0 ? (
               <div className="p-5">
@@ -320,9 +411,11 @@ export function ProjectDetailPage() {
                   title="No judgments in this project"
                   description="Add judgments from your library to ground the research memo."
                   action={
-                    <Button size="sm" onClick={() => setAddDocsOpen(true)}>
-                      Add judgments
-                    </Button>
+                    canEdit ? (
+                      <Button size="sm" onClick={() => setAddDocsOpen(true)}>
+                        Add judgments
+                      </Button>
+                    ) : undefined
                   }
                 />
               </div>
@@ -341,13 +434,23 @@ export function ProjectDetailPage() {
                   {project.documents.map((doc) => (
                     <TableRow key={doc.id}>
                       <TableCell className="max-w-[360px]">
-                        <Link
-                          to={`/judgments/${doc.id}`}
-                          title={doc.title}
-                          className="block truncate font-medium text-foreground hover:text-[var(--color-link)] hover:underline"
-                        >
-                          {doc.title}
-                        </Link>
+                        {isOwner ? (
+                          <Link
+                            to={`/judgments/${doc.id}`}
+                            title={doc.title}
+                            className="block truncate font-medium text-foreground hover:text-[var(--color-link)] hover:underline"
+                          >
+                            {doc.title}
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDocId(doc.id)}
+                            className="block max-w-full truncate text-left font-medium text-foreground hover:text-[var(--color-link)] hover:underline"
+                          >
+                            {doc.title}
+                          </button>
+                        )}
                         <p className="text-[11.5px] text-muted-foreground">{doc.pageCount} pages</p>
                       </TableCell>
                       <TableCell className="max-w-[240px] truncate text-[12px] text-muted-foreground">
@@ -364,14 +467,25 @@ export function ProjectDetailPage() {
                         )}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Remove ${doc.title}`}
-                          onClick={() => removeDocument.mutate(doc.id)}
-                        >
-                          <X />
-                        </Button>
+                        {canEdit ? (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Remove ${doc.title}`}
+                            onClick={() => removeDocument.mutate(doc.id)}
+                          >
+                            <X />
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Preview ${doc.title}`}
+                            onClick={() => setPreviewDocId(doc.id)}
+                          >
+                            <ExternalLink />
+                          </Button>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -415,22 +529,26 @@ export function ProjectDetailPage() {
                         </p>
                       </button>
                       <div className="flex shrink-0 gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label="Open citation"
-                          onClick={() => openCitation(navigate, { ...citation, verified: true })}
-                        >
-                          <ExternalLink />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label="Delete citation"
-                          onClick={() => deleteCitation.mutate(citation.id)}
-                        >
-                          <Trash2 />
-                        </Button>
+                        {isOwner ? (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Open citation"
+                            onClick={() => openCitation(navigate, { ...citation, verified: true })}
+                          >
+                            <ExternalLink />
+                          </Button>
+                        ) : null}
+                        {canEdit ? (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Delete citation"
+                            onClick={() => deleteCitation.mutate(citation.id)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        ) : null}
                       </div>
                     </div>
                     <p className="mt-2.5 line-clamp-4 border-l-2 border-[var(--color-brand-sky)]/50 pl-3 text-[12.5px] leading-relaxed text-muted-foreground">
@@ -450,17 +568,19 @@ export function ProjectDetailPage() {
           <Card>
             <CardHeader className="flex-row items-center justify-between">
               <CardTitle>Research notes</CardTitle>
-              <Button
-                variant="outline"
-                size="pill-sm"
-                onClick={() => {
-                  setEditingNote(null);
-                  setNoteForm({ title: '', content: '' });
-                  setNoteOpen(true);
-                }}
-              >
-                <NotebookPen /> Add note
-              </Button>
+              {canEdit ? (
+                <Button
+                  variant="outline"
+                  size="pill-sm"
+                  onClick={() => {
+                    setEditingNote(null);
+                    setNoteForm({ title: '', content: '' });
+                    setNoteOpen(true);
+                  }}
+                >
+                  <NotebookPen /> Add note
+                </Button>
+              ) : null}
             </CardHeader>
             {project.notes.length === 0 ? (
               <div className="p-5">
@@ -475,28 +595,30 @@ export function ProjectDetailPage() {
                   <div key={note.id} className="rounded-2xl border border-border/75 bg-muted/35 p-4.5">
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-[13.5px] font-semibold text-foreground">{note.title}</p>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Edit ${note.title}`}
-                          onClick={() => {
-                            setEditingNote(note);
-                            setNoteForm({ title: note.title, content: note.content });
-                            setNoteOpen(true);
-                          }}
-                        >
-                          <Pencil />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Delete ${note.title}`}
-                          onClick={() => deleteNote.mutate(note.id)}
-                        >
-                          <Trash2 />
-                        </Button>
-                      </div>
+                      {canEdit ? (
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Edit ${note.title}`}
+                            onClick={() => {
+                              setEditingNote(note);
+                              setNoteForm({ title: note.title, content: note.content });
+                              setNoteOpen(true);
+                            }}
+                          >
+                            <Pencil />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete ${note.title}`}
+                            onClick={() => deleteNote.mutate(note.id)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                     <p className="mt-1.5 whitespace-pre-wrap text-[12.5px] leading-relaxed text-muted-foreground">
                       {truncate(note.content, 320)}
@@ -509,6 +631,78 @@ export function ProjectDetailPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <ProjectMatterTabs
+        projectId={id}
+        documentIds={project.documents.map((d) => d.id)}
+        canEdit={canEdit}
+        intelligence={intelligenceQuery.data}
+        isLoading={intelligenceQuery.isLoading}
+        onRefreshed={(next) => queryClient.setQueryData<ProjectMatterIntelligence>(['projects', id, 'intelligence'], next)}
+      />
+
+      <ProjectCommentsPanel projectId={id} myRole={myRole} />
+
+      <Drawer open={Boolean(previewDocId)} onOpenChange={(open) => !open && setPreviewDocId(null)}>
+        <DrawerContent side="right" className="max-w-lg">
+          <DrawerHeader title="Project Judgment Preview" description="Scoped view from this shared project." />
+          <DrawerBody className="space-y-4">
+            {docPreviewQuery.isLoading || !docPreviewQuery.data ? (
+              <Skeleton className="h-44 w-full rounded-xl" />
+            ) : (
+              <>
+                <div className="space-y-1.5 rounded-2xl border border-border/80 bg-muted/35 p-4 text-[12.5px]">
+                  <p className="text-[14px] font-semibold text-foreground">{docPreviewQuery.data.title}</p>
+                  <p className="text-muted-foreground">
+                    {docPreviewQuery.data.court ?? 'Court unrecorded'}
+                    {docPreviewQuery.data.caseNumber ? ` · ${docPreviewQuery.data.caseNumber}` : ''}
+                    {docPreviewQuery.data.decisionDate ? ` · ${formatDate(docPreviewQuery.data.decisionDate)}` : ''}
+                  </p>
+                  <Button
+                    size="pill-sm"
+                    variant="outline"
+                    className="mt-2"
+                    onClick={() => void downloadProjectDocument(docPreviewQuery.data.id, docPreviewQuery.data.title)}
+                  >
+                    <Download /> Download judgment PDF
+                  </Button>
+                </div>
+                {docPreviewQuery.data.summary?.caseOverview ? (
+                  <div className="space-y-1">
+                    <p className="text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">Overview</p>
+                    <p className="text-[13px] leading-relaxed text-foreground">{docPreviewQuery.data.summary.caseOverview}</p>
+                  </div>
+                ) : null}
+                {docPreviewQuery.data.savedCitations.length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Cited passages in this project ({docPreviewQuery.data.savedCitations.length})
+                    </p>
+                    {docPreviewQuery.data.savedCitations.map((c) => (
+                      <div key={c.id} className="rounded-xl border-l-2 border-[var(--color-brand-sky)] bg-muted/30 p-3 text-[12px]">
+                        <p className="font-medium text-foreground">
+                          Page {c.pageNumber ?? 'n/a'}
+                          {c.paragraphNumber ? ` · Para ${c.paragraphNumber}` : ''}
+                        </p>
+                        <p className="mt-1 text-muted-foreground">{c.excerpt}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </DrawerBody>
+        </DrawerContent>
+      </Drawer>
+
+      {isOwner ? (
+        <ShareProjectDialog
+          projectId={id}
+          projectName={project.name}
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+        />
+      ) : null}
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>

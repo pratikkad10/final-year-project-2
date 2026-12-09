@@ -20,6 +20,11 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Enter your password'),
 });
 
+function safeRedirectTarget(raw: string | null): string | null {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/auth')) return null;
+  return raw;
+}
+
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -32,7 +37,7 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema) });
 
-  const from = (location.state as { from?: string } | null)?.from ?? '/';
+  const from = (location.state as { from?: string } | null)?.from ?? safeRedirectTarget(params.get('redirect')) ?? '/';
 
   const oauthError = useMemo(
     () => describeOAuthError(params.get('oauth_error'), params.get('oauth_message')),
@@ -67,7 +72,10 @@ export function LoginPage() {
       footer={
         <>
           New here?{' '}
-          <Link className="font-medium text-[var(--color-link)] hover:underline" to="/auth/register">
+          <Link
+            className="font-medium text-[var(--color-link)] hover:underline"
+            to={params.get('redirect') ? `/auth/register?redirect=${encodeURIComponent(params.get('redirect') ?? '')}` : '/auth/register'}
+          >
             Create an account
           </Link>
         </>
@@ -125,7 +133,9 @@ const registerSchema = z
 export function RegisterPage() {
   const { register: registerUser } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
+  const redirectTarget = safeRedirectTarget(params.get('redirect'));
   const {
     register,
     handleSubmit,
@@ -147,6 +157,7 @@ export function RegisterPage() {
           justRegistered: true,
           emailDelivered: result.verificationEmailDelivered,
           devVerificationToken: result.devVerificationToken,
+          ...(redirectTarget ? { from: redirectTarget } : {}),
         },
       });
     } catch (err) {

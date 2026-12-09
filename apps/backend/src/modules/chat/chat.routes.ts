@@ -14,6 +14,7 @@ chatRouter.use(authenticate, requireVerified);
 const createSessionSchema = z.object({
   title: z.string().trim().max(200).optional(),
   documentIds: z.array(z.string().uuid()).max(50).optional(),
+  projectId: z.string().uuid().optional(),
 });
 
 const updateSessionSchema = z.object({
@@ -43,6 +44,7 @@ chatRouter.post(
     res.status(201).json({
       id: session.id,
       title: session.title,
+      projectId: session.projectId,
       documentIds: session.documents.map((d) => d.documentId),
       createdAt: session.createdAt,
     });
@@ -89,7 +91,7 @@ chatRouter.post(
   validate(messageSchema),
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
-    const session = await getOwnedSession(user.id, req.params.id);
+    const session = await getOwnedSession(user.id, req.params.id, 'EDITOR');
     const question = validateQuestion(req.body.question);
 
     const userMessage = await prisma.chatMessage.create({
@@ -123,6 +125,7 @@ chatRouter.post(
       send('start', { userMessageId: userMessage.id });
       const result = await runChatTurn({
         userId: user.id,
+        docOwnerId: session.project?.ownerId ?? session.ownerId,
         sessionId: session.id,
         question,
         documentIds: session.documents.map((d) => d.documentId),
@@ -153,7 +156,7 @@ chatRouter.post(
   aiLimiter,
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
-    const session = await getOwnedSession(user.id, req.params.id);
+    const session = await getOwnedSession(user.id, req.params.id, 'EDITOR');
     const lastUserMessage = await prisma.chatMessage.findFirst({
       where: { sessionId: session.id, role: 'USER' },
       orderBy: { createdAt: 'desc' },
@@ -175,6 +178,7 @@ chatRouter.post(
     try {
       const result = await runChatTurn({
         userId: user.id,
+        docOwnerId: session.project?.ownerId ?? session.ownerId,
         sessionId: session.id,
         question: lastUserMessage.content,
         documentIds: session.documents.map((d) => d.documentId),

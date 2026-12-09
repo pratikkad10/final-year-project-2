@@ -147,6 +147,8 @@ export interface ChatMessageItem {
 export interface ChatSessionSummary {
   id: string;
   title: string;
+  projectId?: string | null;
+  projectName?: string | null;
   createdAt: string;
   updatedAt: string;
   messageCount: number;
@@ -157,6 +159,8 @@ export interface ChatSessionSummary {
 export interface ChatSessionDetail {
   id: string;
   title: string;
+  projectId?: string | null;
+  projectName?: string | null;
   createdAt: string;
   updatedAt: string;
   documents: Array<{ id: string; title: string; status: DocumentStatus }>;
@@ -233,6 +237,9 @@ export interface DashboardData {
   recentActivity: Array<{
     id: string;
     action: string;
+    category?: 'document_uploaded' | 'judgment_processed' | 'question_asked' | 'search_performed';
+    description?: string;
+    href?: string;
     resourceType: string;
     resourceId: string | null;
     createdAt: string;
@@ -421,6 +428,10 @@ export interface ManualComparisonResponse {
   generatedAt: string;
 }
 
+export type ProjectShareRole = 'VIEWER' | 'REVIEWER' | 'EDITOR';
+export type ProjectEffectiveRole = ProjectShareRole | 'OWNER';
+export type ProjectPublicAccess = 'DISABLED' | 'LINK' | 'LINK_WITH_PIN';
+
 export interface ProjectSummary {
   id: string;
   name: string;
@@ -430,8 +441,205 @@ export interface ProjectSummary {
   documentCount: number;
   noteCount: number;
   citationCount: number;
+  memberCount?: number;
+  publicAccess?: ProjectPublicAccess;
+  myRole?: ProjectEffectiveRole;
+  ownerName?: string;
+  isOwner?: boolean;
+  isShared?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProjectMemberItem {
+  id: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  role: ProjectShareRole;
+  createdAt: string;
+}
+
+export interface ProjectInviteItem {
+  id: string;
+  email: string;
+  role: ProjectShareRole;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface ProjectSharingSettings {
+  publicAccess: ProjectPublicAccess;
+  shareUrl: string | null;
+  hasPin: boolean;
+  publicExpiresAt: string | null;
+  publicShowNotes: boolean;
+  publicShowCitations: boolean;
+  publicShowJudgments: boolean;
+  publicShowComparisons: boolean;
+  publicShowTimeline: boolean;
+  publicAllowExport: boolean;
+  publicAllowSourceDownload: boolean;
+  publicViewCount: number;
+  publicLastViewedAt: string | null;
+  members: ProjectMemberItem[];
+  invites: ProjectInviteItem[];
+}
+
+export interface PendingProjectInvite {
+  id: string;
+  projectId: string;
+  projectName: string;
+  projectQuestion: string | null;
+  inviterName: string;
+  inviterEmail: string;
+  role: ProjectShareRole;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface ProjectCommentItem {
+  id: string;
+  projectId: string;
+  authorId: string;
+  targetType: 'PROJECT' | 'NOTE' | 'CITATION';
+  targetId: string | null;
+  body: string;
+  resolvedAt: string | null;
+  createdAt: string;
+  author: { id: string; fullName: string; email: string };
+}
+
+export interface ProjectMatterPrecedent {
+  id: string;
+  sourceDocumentId: string;
+  sourceDocumentTitle: string;
+  citedCaseName: string;
+  citedCaseNumber: string | null;
+  relationshipType: string;
+  pageNumber: number | null;
+  evidenceExcerpt: string | null;
+  linkedDocumentId: string | null;
+  linkedDocumentTitle: string | null;
+  withinProject: boolean;
+}
+
+export interface ProjectMatterTimelineEvent {
+  id: string;
+  documentId: string;
+  documentTitle: string;
+  eventDate: string | null;
+  dateText: string | null;
+  description: string;
+  pageNumber: number | null;
+  sourceExcerpt: string | null;
+}
+
+export interface ProjectMatterEntity {
+  key: string;
+  type: string;
+  value: string;
+  count: number;
+  documents: Array<{ id: string; title: string; pages: number[] }>;
+}
+
+export interface ProjectMatterIntelligence {
+  projectId: string;
+  documentCount: number;
+  unextractedDocumentIds: string[];
+  precedents: ProjectMatterPrecedent[];
+  conflictsCount: number;
+  internalLinkCount: number;
+  timeline: ProjectMatterTimelineEvent[];
+  entities: ProjectMatterEntity[];
+  chatSessions: Array<{
+    id: string;
+    title: string;
+    messageCount: number;
+    documentCount: number;
+    lastMessage: string | null;
+    updatedAt: string;
+  }>;
+  comparisons: Array<{
+    id: string;
+    title: string;
+    focus: string | null;
+    documentIds: string[];
+    documentTitles: string[];
+    version: number;
+    provider: string | null;
+    model: string | null;
+    similarityCount: number;
+    differenceCount: number;
+    conflictCount: number;
+    createdAt: string;
+  }>;
+  processedCount?: number;
+}
+
+export interface PublicProjectDossierResponse {
+  locked: boolean;
+  project: {
+    id?: string;
+    name: string;
+    description?: string | null;
+    question?: string | null;
+    status?: string;
+    ownerName: string;
+    updatedAt?: string;
+    expiresAt: string | null;
+    permissions?: {
+      showNotes: boolean;
+      showCitations: boolean;
+      showJudgments: boolean;
+      showComparisons: boolean;
+      showTimeline: boolean;
+      allowExport: boolean;
+      allowSourceDownload: boolean;
+    };
+    documents?: Array<{
+      id: string;
+      title: string;
+      pageCount: number;
+      court: string | null;
+      caseNumber: string | null;
+      decisionDate: string | null;
+      judges: string[];
+    }>;
+    notes?: Array<{ id: string; title: string; content: string; updatedAt: string }>;
+    citations?: Array<{
+      id: string;
+      documentId: string;
+      documentTitle: string;
+      court: string | null;
+      caseNumber: string | null;
+      pageNumber: number | null;
+      paragraphNumber: number | null;
+      excerpt: string;
+      note: string | null;
+      createdAt: string;
+    }>;
+    comparisons?: Array<{
+      id: string;
+      title: string;
+      focus: string | null;
+      documentTitles: string[];
+      comparison: ComparisonPayload;
+      createdAt: string;
+    }>;
+    timelineEvents?: ProjectMatterTimelineEvent[];
+    precedents?: Array<{
+      id: string;
+      sourceDocumentId: string;
+      sourceDocumentTitle: string;
+      citedCaseName: string;
+      relationshipType: string;
+      pageNumber: number | null;
+      evidenceExcerpt: string | null;
+      linkedDocumentId: string | null;
+      linkedDocumentTitle: string | null;
+    }>;
+  };
 }
 
 export interface ResearchNote {

@@ -1,32 +1,49 @@
 import { prisma } from '../../config/prisma';
-import { NotFoundError, ValidationError } from '../../utils/errors';
+import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { assertOwnedLibraryDocuments } from '../../services/retrieval.service';
+import { assertProjectAccess, hasMinimumProjectRole } from './share.service';
 
-export async function listProjects(ownerId: string) {
+export async function listProjects(userId: string) {
   const projects = await prisma.researchProject.findMany({
-    where: { ownerId },
+    where: {
+      OR: [{ ownerId: userId }, { members: { some: { userId } } }],
+    },
     include: {
-      _count: { select: { documents: true, notes: true, savedCitations: true } },
+      owner: { select: { id: true, fullName: true } },
+      members: {
+        where: { userId },
+        select: { role: true },
+        take: 1,
+      },
+      _count: { select: { documents: true, notes: true, savedCitations: true, members: true } },
     },
     orderBy: { updatedAt: 'desc' },
   });
-  return projects.map((p) => ({
-    id: p.id,
-    name: p.name,
-    description: p.description,
-    question: p.question,
-    status: p.status,
-    documentCount: p._count.documents,
-    noteCount: p._count.notes,
-    citationCount: p._count.savedCitations,
-    createdAt: p.createdAt,
-    updatedAt: p.updatedAt,
-  }));
+  return projects.map((p) => {
+    const myRole = p.ownerId === userId ? 'OWNER' : p.members[0]?.role ?? 'VIEWER';
+    return {
+      id: p.id,
+      name: p.name,
+      description: p.description,
+      question: p.question,
+      status: p.status,
+      documentCount: p._count.documents,
+      noteCount: p._count.notes,
+      citationCount: p._count.savedCitations,
+      memberCount: p._count.members,
+      publicAccess: p.publicAccess,
+      myRole,
+      ownerName: p.owner.fullName,
+      isOwner: p.ownerId === userId,
+      isShared: p._count.members > 0 || p.publicAccess !== 'DISABLED',
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    };
+  });
 }
 
 export async function getOwnedProject(ownerId: string, projectId: string) {
-  const project = await prisma.researchProject.findFirst({ where: { id: projectId, ownerId } });
-  if (!project) throw new NotFoundError('Research project');
+  const { project } = await assertProjectAccess(ownerId, projectId, 'OWNER');
   return project;
 }
 
@@ -45,11 +62,11 @@ export async function createProject(
 }
 
 export async function updateProject(
-  ownerId: string,
+  userId: string,
   projectId: string,
   input: { name?: string; description?: string; question?: string; status?: 'ACTIVE' | 'ARCHIVED' | 'COMPLETED' },
 ) {
-  await getOwnedProject(ownerId, projectId);
+  await assertProjectAccess(userId, projectId, 'EDITOR');
   return prisma.researchProject.update({
     where: { id: projectId },
     data: {
@@ -66,10 +83,13 @@ export async function deleteProject(ownerId: string, projectId: string) {
   await prisma.researchProject.delete({ where: { id: projectId } });
 }
 
-export async function getProjectDetail(ownerId: string, projectId: string) {
-  const project = await prisma.researchProject.findFirst({
-    where: { id: projectId, ownerId },
+export async function getProjectDetail(userId: string, projectId: string) {
+  const { role } = await assertProjectAccess(userId, projectId, 'VIEWER');
+  const project = await prisma.researchProject.findUnique({
+    where: { id: projectId },
     include: {
+      owner: { select: { id: true, fullName: true, email: true } },
+      _count: { select: { members: true, comments: true } },
       documents: {
         include: {
           document: {
@@ -97,17 +117,25 @@ export async function getProjectDetail(ownerId: string, projectId: string) {
     description: project.description,
     question: project.question,
     status: project.status,
+    myRole: role,
+    isOwner: project.ownerId === userId,
+    owner: project.owner,
+    publicAccess: project.publicAccess,
+    memberCount: project._count.members,
+    commentCount: project._count.comments,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
-    documents: project.documents.map((d) => ({
-      id: d.document.id,
-      title: d.document.title,
-      status: d.document.status,
-      pageCount: d.document.pageCount,
-      court: d.document.metadata?.court ?? null,
-      caseNumber: d.document.metadata?.caseNumber ?? null,
-      decisionDate: d.document.metadata?.decisionDate ?? null,
-    })),
+    documents: project.documents
+      .filter((d) => !d.document.deletedAt)
+      .map((d) => ({
+        id: d.document.id,
+        title: d.document.title,
+        status: d.document.status,
+        pageCount: d.document.pageCount,
+        court: d.document.metadata?.court ?? null,
+        caseNumber: d.document.metadata?.caseNumber ?? null,
+        decisionDate: d.document.metadata?.decisionDate ?? null,
+      })),
     notes: project.notes,
     citations: project.savedCitations.map((c) => ({
       id: c.id,
@@ -123,9 +151,9 @@ export async function getProjectDetail(ownerId: string, projectId: string) {
   };
 }
 
-export async function addProjectDocuments(ownerId: string, projectId: string, documentIds: string[]) {
-  await getOwnedProject(ownerId, projectId);
-  await assertOwnedLibraryDocuments(ownerId, documentIds);
+export async function addProjectDocuments(userId: string, projectId: string, documentIds: string[]) {
+  await assertProjectAccess(userId, projectId, 'EDITOR');
+  await assertOwnedLibraryDocuments(userId, documentIds);
   await prisma.researchProjectDocument.createMany({
     data: documentIds.map((documentId) => ({ projectId, documentId })),
     skipDuplicates: true,
@@ -134,28 +162,35 @@ export async function addProjectDocuments(ownerId: string, projectId: string, do
   return { added: documentIds.length };
 }
 
-export async function removeProjectDocument(ownerId: string, projectId: string, documentId: string) {
-  await getOwnedProject(ownerId, projectId);
+export async function removeProjectDocument(userId: string, projectId: string, documentId: string) {
+  await assertProjectAccess(userId, projectId, 'EDITOR');
   await prisma.researchProjectDocument.deleteMany({ where: { projectId, documentId } });
 }
 
-export async function listNotes(ownerId: string, projectId?: string) {
-  if (projectId) await getOwnedProject(ownerId, projectId);
+export async function listNotes(userId: string, projectId?: string) {
+  if (projectId) {
+    await assertProjectAccess(userId, projectId, 'VIEWER');
+    return prisma.researchNote.findMany({
+      where: { projectId },
+      orderBy: { updatedAt: 'desc' },
+      include: { project: { select: { id: true, name: true } } },
+    });
+  }
   return prisma.researchNote.findMany({
-    where: { ownerId, ...(projectId ? { projectId } : {}) },
+    where: { ownerId: userId },
     orderBy: { updatedAt: 'desc' },
     include: { project: { select: { id: true, name: true } } },
   });
 }
 
 export async function createNote(
-  ownerId: string,
+  userId: string,
   input: { title: string; content: string; projectId?: string },
 ) {
-  if (input.projectId) await getOwnedProject(ownerId, input.projectId);
+  if (input.projectId) await assertProjectAccess(userId, input.projectId, 'EDITOR');
   const note = await prisma.researchNote.create({
     data: {
-      ownerId,
+      ownerId: userId,
       projectId: input.projectId ?? null,
       title: input.title.slice(0, 300),
       content: input.content,
@@ -168,13 +203,22 @@ export async function createNote(
 }
 
 export async function updateNote(
-  ownerId: string,
+  userId: string,
   noteId: string,
   input: { title?: string; content?: string; projectId?: string | null },
 ) {
-  const note = await prisma.researchNote.findFirst({ where: { id: noteId, ownerId } });
+  const note = await prisma.researchNote.findUnique({ where: { id: noteId } });
   if (!note) throw new NotFoundError('Research note');
-  if (input.projectId) await getOwnedProject(ownerId, input.projectId);
+
+  if (note.ownerId !== userId) {
+    if (!note.projectId) throw new NotFoundError('Research note');
+    const { role } = await assertProjectAccess(userId, note.projectId, 'VIEWER');
+    if (!hasMinimumProjectRole(role, 'EDITOR')) {
+      throw new ForbiddenError('You do not have permission to edit project notes');
+    }
+  }
+  if (input.projectId) await assertProjectAccess(userId, input.projectId, 'EDITOR');
+
   return prisma.researchNote.update({
     where: { id: noteId },
     data: {
@@ -185,16 +229,24 @@ export async function updateNote(
   });
 }
 
-export async function deleteNote(ownerId: string, noteId: string) {
-  const note = await prisma.researchNote.findFirst({ where: { id: noteId, ownerId } });
+export async function deleteNote(userId: string, noteId: string) {
+  const note = await prisma.researchNote.findUnique({ where: { id: noteId } });
   if (!note) throw new NotFoundError('Research note');
+
+  if (note.ownerId !== userId) {
+    if (!note.projectId) throw new NotFoundError('Research note');
+    const { role } = await assertProjectAccess(userId, note.projectId, 'VIEWER');
+    if (!hasMinimumProjectRole(role, 'EDITOR')) {
+      throw new ForbiddenError('You do not have permission to delete project notes');
+    }
+  }
   await prisma.researchNote.delete({ where: { id: noteId } });
 }
 
-export async function listCitations(ownerId: string, projectId?: string) {
-  if (projectId) await getOwnedProject(ownerId, projectId);
+export async function listCitations(userId: string, projectId?: string) {
+  if (projectId) await assertProjectAccess(userId, projectId, 'VIEWER');
   const rows = await prisma.savedCitation.findMany({
-    where: { ownerId, ...(projectId ? { projectId } : {}) },
+    where: projectId ? { projectId } : { ownerId: userId },
     orderBy: { createdAt: 'desc' },
     include: {
       document: { select: { id: true, title: true, metadata: { select: { court: true, caseNumber: true } } } },
@@ -223,24 +275,37 @@ export async function listCitations(ownerId: string, projectId?: string) {
  * not supply page numbers or excerpts; those always come from the stored chunk.
  */
 export async function saveCitation(
-  ownerId: string,
+  userId: string,
   input: { chunkId: string; projectId?: string; note?: string },
 ) {
-  if (input.projectId) await getOwnedProject(ownerId, input.projectId);
+  if (input.projectId) await assertProjectAccess(userId, input.projectId, 'EDITOR');
   const chunk = await prisma.documentChunk.findFirst({
-    where: { id: input.chunkId, document: { ownerId, deletedAt: null } },
+    where: {
+      id: input.chunkId,
+      document: {
+        deletedAt: null,
+        ...(input.projectId
+          ? {
+              OR: [
+                { ownerId: userId },
+                { researchProjectLinks: { some: { projectId: input.projectId } } },
+              ],
+            }
+          : { ownerId: userId }),
+      },
+    },
     include: { document: { select: { id: true } } },
   });
   if (!chunk) throw new ValidationError('The cited passage could not be found in your library');
 
   const existing = await prisma.savedCitation.findFirst({
-    where: { ownerId, chunkId: chunk.id, projectId: input.projectId ?? null },
+    where: { chunkId: chunk.id, projectId: input.projectId ?? null, ...(input.projectId ? {} : { ownerId: userId }) },
   });
   if (existing) return existing;
 
   const citation = await prisma.savedCitation.create({
     data: {
-      ownerId,
+      ownerId: userId,
       projectId: input.projectId ?? null,
       documentId: chunk.documentId,
       chunkId: chunk.id,
@@ -256,8 +321,16 @@ export async function saveCitation(
   return citation;
 }
 
-export async function deleteCitation(ownerId: string, citationId: string) {
-  const citation = await prisma.savedCitation.findFirst({ where: { id: citationId, ownerId } });
+export async function deleteCitation(userId: string, citationId: string) {
+  const citation = await prisma.savedCitation.findUnique({ where: { id: citationId } });
   if (!citation) throw new NotFoundError('Citation');
+
+  if (citation.ownerId !== userId) {
+    if (!citation.projectId) throw new NotFoundError('Citation');
+    const { role } = await assertProjectAccess(userId, citation.projectId, 'VIEWER');
+    if (!hasMinimumProjectRole(role, 'EDITOR')) {
+      throw new ForbiddenError('You do not have permission to delete project citations');
+    }
+  }
   await prisma.savedCitation.delete({ where: { id: citationId } });
 }

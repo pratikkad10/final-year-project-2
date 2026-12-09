@@ -97,6 +97,24 @@ enum ProjectStatus {
   COMPLETED
 }
 
+enum ProjectShareRole {
+  VIEWER
+  REVIEWER
+  EDITOR
+}
+
+enum ProjectPublicAccess {
+  DISABLED
+  LINK
+  LINK_WITH_PIN
+}
+
+enum ProjectCommentTarget {
+  PROJECT
+  NOTE
+  CITATION
+}
+
 enum ProviderKind {
   LLM
   EMBEDDING
@@ -181,6 +199,10 @@ model User {
   collections              Collection[]
   tags                     Tag[]
   researchProjects         ResearchProject[]
+  projectMemberships       ResearchProjectMember[]   @relation("ProjectMemberUser")
+  addedProjectMembers      ResearchProjectMember[]   @relation("ProjectMemberAdder")
+  sentProjectInvites       ResearchProjectInvite[]   @relation("ProjectInviteSender")
+  projectComments          ResearchProjectComment[]
   savedCitations           SavedCitation[]
   researchNotes            ResearchNote[]
   chatSessions             ChatSession[]
@@ -567,19 +589,37 @@ model DocumentTag {
 }
 
 model ResearchProject {
-  id          String        @id @default(uuid()) @db.Uuid
-  ownerId     String        @db.Uuid
-  name        String
-  description String?
-  question    String?
-  status      ProjectStatus @default(ACTIVE)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  id                        String              @id @default(uuid()) @db.Uuid
+  ownerId                   String              @db.Uuid
+  name                      String
+  description               String?
+  question                  String?
+  status                    ProjectStatus       @default(ACTIVE)
+  publicAccess              ProjectPublicAccess @default(DISABLED)
+  publicSlug                String?             @unique
+  publicPinHash             String?
+  publicExpiresAt           DateTime?
+  publicShowNotes           Boolean             @default(true)
+  publicShowCitations       Boolean             @default(true)
+  publicShowJudgments       Boolean             @default(true)
+  publicShowComparisons     Boolean             @default(true)
+  publicShowTimeline        Boolean             @default(true)
+  publicAllowExport         Boolean             @default(true)
+  publicAllowSourceDownload Boolean             @default(false)
+  publicViewCount           Int                 @default(0)
+  publicLastViewedAt        DateTime?
+  createdAt                 DateTime            @default(now())
+  updatedAt                 DateTime            @updatedAt
 
   owner          User                      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   documents      ResearchProjectDocument[]
   notes          ResearchNote[]
   savedCitations SavedCitation[]
+  members        ResearchProjectMember[]
+  invites        ResearchProjectInvite[]
+  comments       ResearchProjectComment[]
+  chatSessions   ChatSession[]
+  comparisons    JudgmentComparison[]
 
   @@index([ownerId, status])
 }
@@ -594,6 +634,59 @@ model ResearchProjectDocument {
 
   @@id([projectId, documentId])
   @@index([documentId])
+}
+
+model ResearchProjectMember {
+  id        String           @id @default(uuid()) @db.Uuid
+  projectId String           @db.Uuid
+  userId    String           @db.Uuid
+  role      ProjectShareRole @default(VIEWER)
+  addedById String?          @db.Uuid
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  project ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User            @relation("ProjectMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy User?           @relation("ProjectMemberAdder", fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model ResearchProjectInvite {
+  id          String           @id @default(uuid()) @db.Uuid
+  projectId   String           @db.Uuid
+  email       String
+  role        ProjectShareRole @default(VIEWER)
+  tokenHash   String           @unique
+  invitedById String           @db.Uuid
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime         @default(now())
+
+  project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  invitedBy User            @relation("ProjectInviteSender", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([projectId, email])
+  @@index([email, acceptedAt])
+}
+
+model ResearchProjectComment {
+  id         String               @id @default(uuid()) @db.Uuid
+  projectId  String               @db.Uuid
+  authorId   String               @db.Uuid
+  targetType ProjectCommentTarget @default(PROJECT)
+  targetId   String?              @db.Uuid
+  body       String
+  resolvedAt DateTime?
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  project ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author  User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
 }
 
 model SavedCitation {
@@ -633,17 +726,20 @@ model ResearchNote {
 }
 
 model ChatSession {
-  id          String   @id @default(uuid()) @db.Uuid
-  ownerId     String   @db.Uuid
-  title       String   @default("New conversation")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @db.Uuid
+  projectId String?  @db.Uuid
+  title     String   @default("New conversation")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   owner     User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  project   ResearchProject?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
   messages  ChatMessage[]
   documents ChatSessionDocument[]
 
   @@index([ownerId, updatedAt])
+  @@index([projectId, updatedAt])
 }
 
 model ChatSessionDocument {
@@ -862,6 +958,7 @@ model SearchQuery {
 model JudgmentComparison {
   id                   String   @id @default(uuid()) @db.Uuid
   ownerId              String   @db.Uuid
+  projectId            String?  @db.Uuid
   title                String
   focus                String?
   cacheKey             String?
@@ -880,11 +977,13 @@ model JudgmentComparison {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
-  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner   User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  project ResearchProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
   @@index([ownerId, updatedAt])
   @@index([ownerId, createdAt])
   @@index([ownerId, cacheKey, createdAt])
+  @@index([projectId, createdAt])
 }
 
 model JudgmentSummary {

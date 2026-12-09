@@ -1,8 +1,42 @@
 import { useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { Button, Card, CardContent } from '@/components/ui/card';
 import { DocumentSelect } from '@/components/DocumentPicker';
+
+const ANALYSIS_TOOLS = [
+  { label: 'Summary', path: '/analysis/summary' },
+  { label: 'Compare', path: '/analysis/compare' },
+  { label: 'Entities', path: '/analysis/entities' },
+  { label: 'Timeline', path: '/analysis/timeline' },
+];
+
+export function AnalysisSubNav({ documentId }: { documentId?: string | null }) {
+  const location = useLocation();
+  return (
+    <nav className="mb-4 flex flex-wrap items-center gap-1.5" aria-label="Analysis tools">
+      {ANALYSIS_TOOLS.map((tool) => {
+        const active = location.pathname === tool.path;
+        const to = documentId ? `${tool.path}?documentId=${encodeURIComponent(documentId)}` : tool.path;
+        return (
+          <Link
+            key={tool.path}
+            to={to}
+            className={cn(
+              'rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-colors',
+              active
+                ? 'border-border bg-muted text-foreground'
+                : 'border-border/70 bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+            )}
+          >
+            {tool.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
 
 export function useInitialDocument() {
   const [params, setParams] = useSearchParams();
@@ -33,7 +67,9 @@ export function JudgmentSelectBar({
   actions?: React.ReactNode;
 }) {
   return (
-    <Card className="mb-5">
+    <>
+      <AnalysisSubNav documentId={documentId} />
+      <Card className="mb-5">
       <CardContent className="space-y-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -62,5 +98,6 @@ export function JudgmentSelectBar({
         </div>
       </CardContent>
     </Card>
+    </>
   );
 }

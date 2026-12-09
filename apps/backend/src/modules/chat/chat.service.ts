@@ -19,6 +19,7 @@ import {
 } from '../../services/rag.service';
 import { assertTokenBudget } from '../../services/usage.service';
 import type { VerifiedCitation } from '../../services/citation.service';
+import { assertProjectAccess, type ProjectEffectiveRole } from '../research/share.service';
 
 export { NO_EVIDENCE_ANSWER };
 
@@ -33,14 +34,26 @@ export function needsContextualRewrite(question: string, scopedDocCount = 0): bo
   );
 }
 
-export async function getOwnedSession(ownerId: string, sessionId: string) {
-  const session = await prisma.chatSession.findFirst({
-    where: { id: sessionId, ownerId },
+export async function getOwnedSession(
+  userId: string,
+  sessionId: string,
+  minProjectRole: ProjectEffectiveRole = 'VIEWER',
+) {
+  const session = await prisma.chatSession.findUnique({
+    where: { id: sessionId },
     include: {
-      documents: { include: { document: { select: { id: true, title: true, status: true } } } },
+      project: { select: { id: true, name: true, ownerId: true } },
+      documents: { include: { document: { select: { id: true, title: true, status: true, ownerId: true } } } },
     },
   });
   if (!session) throw new NotFoundError('Conversation');
+
+  if (session.ownerId !== userId) {
+    if (!session.projectId) throw new NotFoundError('Conversation');
+    await assertProjectAccess(userId, session.projectId, minProjectRole);
+  } else if (session.projectId) {
+    await assertProjectAccess(userId, session.projectId, minProjectRole);
+  }
   return session;
 }
 
@@ -48,6 +61,7 @@ export async function listSessions(ownerId: string) {
   const sessions = await prisma.chatSession.findMany({
     where: { ownerId },
     include: {
+      project: { select: { id: true, name: true } },
       _count: { select: { messages: true, documents: true } },
       messages: { orderBy: { createdAt: 'desc' }, take: 1, select: { content: true, createdAt: true } },
     },
@@ -57,6 +71,8 @@ export async function listSessions(ownerId: string) {
   return sessions.map((s) => ({
     id: s.id,
     title: s.title,
+    projectId: s.projectId,
+    projectName: s.project?.name ?? null,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     messageCount: s._count.messages,
@@ -65,16 +81,41 @@ export async function listSessions(ownerId: string) {
   }));
 }
 
-export async function createSession(ownerId: string, input: { title?: string; documentIds?: string[] }) {
-  if (input.documentIds?.length) {
-    await assertOwnedLibraryDocuments(ownerId, input.documentIds);
+export async function createSession(
+  ownerId: string,
+  input: { title?: string; documentIds?: string[]; projectId?: string },
+) {
+  let resolvedDocIds = input.documentIds ?? [];
+  if (input.projectId) {
+    await assertProjectAccess(ownerId, input.projectId, 'EDITOR');
+    const projectLinks = await prisma.researchProjectDocument.findMany({
+      where: { projectId: input.projectId },
+      include: { document: { select: { id: true, status: true, processedAt: true, deletedAt: true } } },
+    });
+    const projectDocSet = new Set(
+      projectLinks
+        .filter((l) => !l.document.deletedAt && (l.document.status === 'PROCESSED' || Boolean(l.document.processedAt)))
+        .map((l) => l.documentId),
+    );
+    if (resolvedDocIds.length === 0) {
+      resolvedDocIds = Array.from(projectDocSet).slice(0, 50);
+    } else {
+      const outsideProjectIds = resolvedDocIds.filter((id) => !projectDocSet.has(id));
+      if (outsideProjectIds.length > 0) {
+        await assertOwnedLibraryDocuments(ownerId, outsideProjectIds);
+      }
+    }
+  } else if (resolvedDocIds.length > 0) {
+    await assertOwnedLibraryDocuments(ownerId, resolvedDocIds);
   }
+
   const session = await prisma.chatSession.create({
     data: {
       ownerId,
+      projectId: input.projectId ?? null,
       title: input.title?.slice(0, 200) || 'New conversation',
-      documents: input.documentIds?.length
-        ? { create: input.documentIds.map((documentId) => ({ documentId })) }
+      documents: resolvedDocIds.length
+        ? { create: resolvedDocIds.map((documentId) => ({ documentId })) }
         : undefined,
     },
     include: { documents: true },
@@ -87,10 +128,22 @@ export async function updateSession(
   sessionId: string,
   input: { title?: string; documentIds?: string[] },
 ) {
-  await getOwnedSession(ownerId, sessionId);
+  const session = await getOwnedSession(ownerId, sessionId, 'EDITOR');
   if (input.documentIds) {
     if (input.documentIds.length > 0) {
-      await assertOwnedLibraryDocuments(ownerId, input.documentIds);
+      if (session.projectId) {
+        const projectLinks = await prisma.researchProjectDocument.findMany({
+          where: { projectId: session.projectId },
+          select: { documentId: true },
+        });
+        const projectDocSet = new Set(projectLinks.map((l) => l.documentId));
+        const outsideIds = input.documentIds.filter((id) => !projectDocSet.has(id));
+        if (outsideIds.length > 0) {
+          await assertOwnedLibraryDocuments(ownerId, outsideIds);
+        }
+      } else {
+        await assertOwnedLibraryDocuments(ownerId, input.documentIds);
+      }
     }
     await prisma.chatSessionDocument.deleteMany({ where: { sessionId } });
     if (input.documentIds.length > 0) {
@@ -106,12 +159,16 @@ export async function updateSession(
 }
 
 export async function deleteSession(ownerId: string, sessionId: string) {
-  await getOwnedSession(ownerId, sessionId);
+  const session = await getOwnedSession(ownerId, sessionId, 'EDITOR');
+  if (session.ownerId !== ownerId) {
+    await assertProjectAccess(ownerId, session.projectId ?? '', 'OWNER');
+  }
   await prisma.chatSession.delete({ where: { id: sessionId } });
 }
 
 export async function getSessionDetail(ownerId: string, sessionId: string) {
-  const session = await getOwnedSession(ownerId, sessionId);
+  const session = await getOwnedSession(ownerId, sessionId, 'VIEWER');
+  const retrievalOwnerId = session.project?.ownerId ?? ownerId;
   const messages = await prisma.chatMessage.findMany({
     where: { sessionId },
     orderBy: { createdAt: 'asc' },
@@ -124,7 +181,11 @@ export async function getSessionDetail(ownerId: string, sessionId: string) {
   const citedDocs =
     citedDocIds.length > 0
       ? await prisma.document.findMany({
-          where: { id: { in: citedDocIds }, ownerId, deletedAt: null },
+          where: {
+            id: { in: citedDocIds },
+            deletedAt: null,
+            ...(session.projectId ? {} : { ownerId }),
+          },
           select: {
             id: true,
             title: true,
@@ -180,7 +241,7 @@ export async function getSessionDetail(ownerId: string, sessionId: string) {
 
       // Recover verified citations if a stored response kept inline chunk UUIDs without persisted rows.
       const uuidCandidates = extractUuidCandidates(m.content);
-      const recovered = uuidCandidates.length > 0 ? await verifyStoredChunkIds(uuidCandidates, ownerId) : [];
+      const recovered = uuidCandidates.length > 0 ? await verifyStoredChunkIds(uuidCandidates, retrievalOwnerId) : [];
       const formatted = applyVerifiedCitations(m.content, recovered);
       return {
         id: m.id,
@@ -207,9 +268,11 @@ export async function getSessionDetail(ownerId: string, sessionId: string) {
   return {
     id: session.id,
     title: session.title,
+    projectId: session.projectId,
+    projectName: session.project?.name ?? null,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
-    documents: session.documents.map((d) => d.document),
+    documents: session.documents.map((d) => ({ id: d.document.id, title: d.document.title, status: d.document.status })),
     messages: hydratedMessages,
   };
 }
@@ -253,12 +316,14 @@ export interface StreamTurnResult {
  */
 export async function runChatTurn(input: {
   userId: string;
+  docOwnerId?: string;
   sessionId: string;
   question: string;
   documentIds: string[];
   onToken?: (text: string) => void;
 }): Promise<StreamTurnResult> {
   await assertTokenBudget(input.userId);
+  const docOwnerId = input.docOwnerId ?? input.userId;
 
   const conversation = await conversationContext(input.sessionId);
 
@@ -275,7 +340,7 @@ export async function runChatTurn(input: {
   }
 
   const { retrieval, chunks } = await retrieveForQuestion({
-    userId: input.userId,
+    userId: docOwnerId,
     question: input.question,
     searchQuery,
     documentIds: input.documentIds,
@@ -314,6 +379,7 @@ export async function runChatTurn(input: {
   try {
     streamResult = await streamGroundedAnswer({
       userId: input.userId,
+      citationUserId: docOwnerId,
       question: input.question,
       chunks,
       conversation,

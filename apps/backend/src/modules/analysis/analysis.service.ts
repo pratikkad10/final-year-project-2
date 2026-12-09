@@ -16,6 +16,7 @@ import {
 } from '../../services/citation.service';
 import { logAIUsage } from '../../services/usage.service';
 import { NotFoundError, ValidationError } from '../../utils/errors';
+import { assertProjectAccess } from '../research/share.service';
 
 const ENTITY_TYPES: EntityType[] = [
   'COURT',
@@ -776,6 +777,7 @@ async function finalizeComparison(
     focus?: string;
     cacheKey: string;
     sourceSignature: string;
+    projectId?: string;
   },
 ) {
   const citedIds =
@@ -786,6 +788,10 @@ async function finalizeComparison(
   const formatted = applyComparisonCitations(result.comparison, verification.citations);
   const normalizedFocus = meta.focus?.trim() ? meta.focus.trim() : null;
 
+  if (meta.projectId) {
+    await assertProjectAccess(userId, meta.projectId, 'EDITOR');
+  }
+
   const existingVersions = await prisma.judgmentComparison.count({
     where: { ownerId: userId, cacheKey: meta.cacheKey },
   });
@@ -794,6 +800,7 @@ async function finalizeComparison(
   const saved = await prisma.judgmentComparison.create({
     data: {
       ownerId: userId,
+      projectId: meta.projectId ?? null,
       title: buildComparisonTitle(meta.documentTitles),
       focus: normalizedFocus,
       cacheKey: meta.cacheKey,
@@ -842,14 +849,29 @@ async function finalizeComparison(
   };
 }
 
-export async function compareDocuments(userId: string, documentIds: string[], focus?: string, refresh = false) {
+export async function compareDocuments(
+  userId: string,
+  documentIds: string[],
+  focus?: string,
+  refresh = false,
+  projectId?: string,
+) {
+  if (projectId) await assertProjectAccess(userId, projectId, 'EDITOR');
   const { uniqueIds, owned } = await validateComparisonSelection(userId, documentIds);
   const cacheKey = buildComparisonCacheKey(uniqueIds, focus);
   const sourceSignature = buildComparisonSourceSignature(owned);
 
   if (!refresh) {
     const cached = await findCachedComparison(userId, uniqueIds, owned, cacheKey, sourceSignature);
-    if (cached) return cached;
+    if (cached) {
+      if (projectId && cached.id) {
+        await prisma.judgmentComparison.updateMany({
+          where: { id: cached.id, ownerId: userId },
+          data: { projectId },
+        });
+      }
+      return cached;
+    }
   }
 
   const { documentIds: resolvedIds, documentTitles, documents, candidates } = await loadComparisonEvidence(
@@ -865,6 +887,7 @@ export async function compareDocuments(userId: string, documentIds: string[], fo
     focus,
     cacheKey,
     sourceSignature,
+    projectId,
   });
 }
 
@@ -875,7 +898,9 @@ export async function streamComparison(
   onEvent: (event: string, data: Record<string, unknown>) => void,
   signal?: AbortSignal,
   refresh = false,
+  projectId?: string,
 ) {
+  if (projectId) await assertProjectAccess(userId, projectId, 'EDITOR');
   onEvent('stage', { stage: 'sampling', message: `Checking saved comparisons for ${documentIds.length} judgments...` });
   const { uniqueIds, owned } = await validateComparisonSelection(userId, documentIds);
   const cacheKey = buildComparisonCacheKey(uniqueIds, focus);
@@ -884,6 +909,12 @@ export async function streamComparison(
   if (!refresh) {
     const cached = await findCachedComparison(userId, uniqueIds, owned, cacheKey, sourceSignature);
     if (cached) {
+      if (projectId && cached.id) {
+        await prisma.judgmentComparison.updateMany({
+          where: { id: cached.id, ownerId: userId },
+          data: { projectId },
+        });
+      }
       onEvent('stage', { stage: 'cached', message: 'Loaded saved comparison from database.' });
       onEvent('done', cached as unknown as Record<string, unknown>);
       return cached;
@@ -932,6 +963,7 @@ export async function streamComparison(
     focus,
     cacheKey,
     sourceSignature,
+    projectId,
   });
   onEvent('done', comparison as unknown as Record<string, unknown>);
   return comparison;
@@ -1168,7 +1200,8 @@ export async function buildManualComparison(userId: string, documentIds: string[
   };
 }
 
-export async function saveManualComparisonSnapshot(userId: string, documentIds: string[]) {
+export async function saveManualComparisonSnapshot(userId: string, documentIds: string[], projectId?: string) {
+  if (projectId) await assertProjectAccess(userId, projectId, 'EDITOR');
   const matrix = await buildManualComparison(userId, documentIds);
   const similarities = [
     ...matrix.overlaps.sharedProvisions.map(
@@ -1215,6 +1248,7 @@ export async function saveManualComparisonSnapshot(userId: string, documentIds: 
   const saved = await prisma.judgmentComparison.create({
     data: {
       ownerId: userId,
+      projectId: projectId ?? null,
       title: buildComparisonTitle(matrix.documentTitles),
       focus: 'Manual side-by-side',
       cacheKey,

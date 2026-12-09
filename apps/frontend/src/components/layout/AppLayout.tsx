@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/auth';
@@ -77,8 +76,8 @@ export function AppLayout() {
           />
 
           {user && !user.emailVerified ? (
-            <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/90 px-4 py-2.5 text-[12.5px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-100 lg:mx-7 lg:mt-4">
-              <AlertCircle className="size-4 shrink-0" />
+            <div className="mx-4 mt-3 flex flex-wrap items-center gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/90 px-4 py-2.5 text-[12.5px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-100 lg:mx-7 lg:mt-4">
+              <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
               <span>Your email address is not verified yet.</span>
               <Link to="/settings" className="font-medium underline underline-offset-2">
                 Resend verification email

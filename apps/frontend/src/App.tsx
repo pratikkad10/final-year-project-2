@@ -20,7 +20,14 @@ import { ProcessingPage } from '@/pages/judgments/ProcessingPage';
 import { SearchHistoryPage, SearchPage } from '@/pages/search/SearchPages';
 import { AssistantPage, ChatPage, NewConversationPage } from '@/pages/assistant/AssistantPages';
 import { ComparePage, EntitiesPage, SummaryPage, TimelinePage } from '@/pages/analysis/AnalysisPages';
-import { CitationsPage, NotesPage, ProjectDetailPage, ProjectsPage } from '@/pages/workspace/WorkspacePages';
+import {
+  AcceptProjectInvitePage,
+  CitationsPage,
+  NotesPage,
+  ProjectDetailPage,
+  ProjectsPage,
+  SharedProjectPage,
+} from '@/pages/workspace/WorkspacePages';
 import { NotificationsPage } from '@/pages/NotificationsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { AdminPage } from '@/pages/admin/AdminPage';
@@ -39,6 +46,8 @@ export default function App() {
       <Route path="/auth/verify-pending" element={<VerifyPendingPage />} />
       <Route path="/auth/two-factor" element={<TwoFactorPage />} />
       <Route path="/auth/callback" element={<OAuthCallbackPage />} />
+      <Route path="/share/project/:slug" element={<SharedProjectPage />} />
+      <Route path="/share/invite/:token" element={<AcceptProjectInvitePage />} />
 
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>

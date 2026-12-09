@@ -215,6 +215,9 @@ export function JudgmentsPage() {
         actions={
           <>
             <Button variant="outline" size="pill-sm" asChild>
+              <Link to="/judgments/processing">Processing status</Link>
+            </Button>
+            <Button variant="outline" size="pill-sm" asChild>
               <Link to="/judgments/collections">
                 <Archive /> Collections
               </Link>

@@ -6,6 +6,8 @@ export { ProjectsPage } from './ProjectsPage';
 export { ProjectDetailPage } from './ProjectDetailPage';
 export { CitationsPage } from './CitationsPage';
 export { NotesPage } from './NotesPage';
+export { SharedProjectPage } from './SharedProjectPage';
+export { AcceptProjectInvitePage } from './AcceptProjectInvitePage';
 
 export function UploadShortcut() {
   return (

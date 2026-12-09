@@ -4,6 +4,29 @@ import { usageToday } from '../../services/usage.service';
 import { logger } from '../../config/logger';
 import { queueHealth } from '../../services/queue.service';
 
+export type DashboardActivityCategory =
+  | 'document_uploaded'
+  | 'judgment_processed'
+  | 'question_asked'
+  | 'search_performed';
+
+interface ActivityFeedItem {
+  id: string;
+  action: string;
+  category: DashboardActivityCategory;
+  description: string;
+  href: string;
+  resourceType: string;
+  resourceId: string | null;
+  createdAt: Date;
+}
+
+function summarizeText(value: string, maxLength = 68): string {
+  const normalized = value.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxLength) return normalized;
+  return `${normalized.slice(0, maxLength - 3).trimEnd()}...`;
+}
+
 export async function getDashboard(userId: string) {
   const since = new Date(Date.now() - 13 * 24 * 60 * 60 * 1000);
   since.setHours(0, 0, 0, 0);
@@ -12,10 +35,12 @@ export async function getDashboard(userId: string) {
     grouped,
     storage,
     recentDocuments,
+    processedDocuments,
+    recentQuestions,
+    recentSearches,
     projects,
     queryCount,
     chatCount,
-    recentActivity,
     usage,
     processingJobs,
     providers,
@@ -38,6 +63,24 @@ export async function getDashboard(userId: string) {
       take: 5,
       include: { metadata: { select: { court: true, decisionDate: true } } },
     }),
+    prisma.document.findMany({
+      where: { ownerId: userId, scope: 'LIBRARY', deletedAt: null, status: 'PROCESSED', processedAt: { not: null } },
+      orderBy: { processedAt: 'desc' },
+      take: 5,
+      select: { id: true, title: true, processedAt: true },
+    }),
+    prisma.chatMessage.findMany({
+      where: { role: 'USER', session: { ownerId: userId } },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+      select: { id: true, content: true, createdAt: true, sessionId: true },
+    }),
+    prisma.searchQuery.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+      select: { id: true, query: true, resultCount: true, createdAt: true },
+    }),
     prisma.researchProject.findMany({
       where: { ownerId: userId },
       orderBy: { updatedAt: 'desc' },
@@ -46,11 +89,6 @@ export async function getDashboard(userId: string) {
     }),
     prisma.searchQuery.count({ where: { userId } }),
     prisma.chatMessage.count({ where: { role: 'USER', session: { ownerId: userId } } }),
-    prisma.auditLog.findMany({
-      where: { actorId: userId },
-      orderBy: { createdAt: 'desc' },
-      take: 8,
-    }),
     usageToday(userId),
     prisma.documentProcessingJob.findMany({
       where: { document: { ownerId: userId, scope: 'LIBRARY', deletedAt: null }, createdAt: { gte: since } },
@@ -88,6 +126,57 @@ export async function getDashboard(userId: string) {
   }
 
   const totalDocuments = Object.values(byStatus).reduce((a, b) => a + b, 0);
+
+  const activityFeed: ActivityFeedItem[] = [
+    ...recentDocuments.map((doc) => ({
+      id: `upload-${doc.id}`,
+      action: 'documents.uploaded',
+      category: 'document_uploaded' as const,
+      description: `Uploaded "${summarizeText(doc.title, 60)}"`,
+      href: `/judgments/${doc.id}`,
+      resourceType: 'document',
+      resourceId: doc.id,
+      createdAt: doc.uploadedAt,
+    })),
+    ...processedDocuments.flatMap((doc) =>
+      doc.processedAt
+        ? [
+            {
+              id: `processed-${doc.id}`,
+              action: 'documents.processed',
+              category: 'judgment_processed' as const,
+              description: `Processed "${summarizeText(doc.title, 60)}"`,
+              href: `/judgments/${doc.id}`,
+              resourceType: 'document',
+              resourceId: doc.id,
+              createdAt: doc.processedAt,
+            },
+          ]
+        : [],
+    ),
+    ...recentQuestions.map((msg) => ({
+      id: `question-${msg.id}`,
+      action: 'assistant.question',
+      category: 'question_asked' as const,
+      description: `Asked "${summarizeText(msg.content, 64)}"`,
+      href: `/assistant/${msg.sessionId}`,
+      resourceType: 'chat_session',
+      resourceId: msg.sessionId,
+      createdAt: msg.createdAt,
+    })),
+    ...recentSearches.map((item) => ({
+      id: `search-${item.id}`,
+      action: 'search.performed',
+      category: 'search_performed' as const,
+      description: `Searched "${summarizeText(item.query, 64)}"`,
+      href: `/search?q=${encodeURIComponent(item.query)}`,
+      resourceType: 'search_query',
+      resourceId: item.id,
+      createdAt: item.createdAt,
+    })),
+  ]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, 8);
 
   return {
     documents: {
@@ -130,13 +219,7 @@ export async function getDashboard(userId: string) {
       citationCount: p._count.savedCitations,
       noteCount: p._count.notes,
     })),
-    recentActivity: recentActivity.map((a) => ({
-      id: a.id,
-      action: a.action,
-      resourceType: a.resourceType,
-      resourceId: a.resourceId,
-      createdAt: a.createdAt,
-    })),
+    recentActivity: activityFeed,
     processingActivity: activityDays,
     ai: {
       available: providers.available,

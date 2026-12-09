@@ -34,6 +34,7 @@ import { AnswerMarkdown } from '@/components/AnswerMarkdown';
 import { CitationList, openCitation } from '@/components/CitationList';
 import { CompareControlsPanel } from '@/components/analysis/CompareControlsPanel';
 import { ComparisonHistorySection } from '@/components/analysis/ComparisonHistorySection';
+import { AnalysisSubNav } from '@/components/analysis/JudgmentSelectBar';
 import { ManualComparisonMatrix } from '@/components/analysis/ManualComparisonMatrix';
 
 function parseDocumentIdsParam(raw: string | null, fallbackDocId: string | null): string[] {
@@ -67,6 +68,7 @@ export function ComparePage() {
   const initialDocId = params.get('documentId');
   const documentIdsParam = params.get('documentIds');
   const comparisonIdParam = params.get('comparisonId');
+  const projectIdParam = params.get('projectId');
   const modeParam = params.get('mode');
 
   const [selected, setSelected] = useState<string[]>(() => parseDocumentIdsParam(documentIdsParam, initialDocId));
@@ -298,7 +300,12 @@ export function ComparePage() {
 
       await streamApi(
         '/analysis/compare/stream',
-        { documentIds: targetIds, focus: targetFocus.trim() || undefined, refresh },
+        {
+          documentIds: targetIds,
+          focus: targetFocus.trim() || undefined,
+          refresh,
+          ...(projectIdParam ? { projectId: projectIdParam } : {}),
+        },
         {
           onStage: ({ message }) => {
             if (!controller.signal.aborted && message) setStageMessage(message);
@@ -346,7 +353,7 @@ export function ComparePage() {
       );
       if (!controller.signal.aborted) setStreaming(false);
     },
-    [selected, focus, streaming, compareData, params, setParams, queryClient],
+    [selected, focus, streaming, compareData, params, setParams, queryClient, projectIdParam],
   );
 
   useEffect(() => {
@@ -454,7 +461,10 @@ export function ComparePage() {
     mutationFn: (documentIds: string[]) =>
       api<ComparisonResponse>('/analysis/compare/manual/save', {
         method: 'POST',
-        json: { documentIds },
+        json: {
+          documentIds,
+          ...(projectIdParam ? { projectId: projectIdParam } : {}),
+        },
       }),
     onSuccess: () => {
       notify.success('Manual comparison snapshot saved to history');
@@ -533,6 +543,8 @@ export function ComparePage() {
           ) : undefined
         }
       />
+
+      <AnalysisSubNav documentId={selected[0] ?? null} />
 
       <div className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">

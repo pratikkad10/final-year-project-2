@@ -42,10 +42,12 @@ const compareSchema = z.object({
   documentIds: z.array(z.string().uuid()).min(2).max(4),
   focus: z.string().trim().max(500).optional(),
   refresh: z.boolean().optional().default(false),
+  projectId: z.string().uuid().optional(),
 });
 
 const manualCompareSchema = z.object({
   documentIds: z.array(z.string().uuid()).min(2).max(10),
+  projectId: z.string().uuid().optional(),
 });
 
 const documentSchema = z.object({ documentId: z.string().uuid() });
@@ -186,7 +188,7 @@ analysisRouter.post(
   validate(manualCompareSchema),
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
-    const result = await saveManualComparisonSnapshot(user.id, req.body.documentIds);
+    const result = await saveManualComparisonSnapshot(user.id, req.body.documentIds, req.body.projectId);
     await auditFromRequest(req, 'analysis.manual_comparison_saved', 'JudgmentComparison', result.id);
     res.json(result);
   }),
@@ -206,6 +208,7 @@ analysisRouter.post(
         emit,
         signal,
         req.body.refresh,
+        req.body.projectId,
       );
       if (!result.cached) {
         await auditFromRequest(req, 'analysis.comparison_generated', 'JudgmentComparison', result.id);
@@ -220,7 +223,13 @@ analysisRouter.post(
   validate(compareSchema),
   asyncHandler(async (req, res) => {
     const user = currentUser(req);
-    const result = await compareDocuments(user.id, req.body.documentIds, req.body.focus, req.body.refresh);
+    const result = await compareDocuments(
+      user.id,
+      req.body.documentIds,
+      req.body.focus,
+      req.body.refresh,
+      req.body.projectId,
+    );
     if (!result.cached) {
       await auditFromRequest(req, 'analysis.comparison_generated', 'JudgmentComparison', result.id);
     }

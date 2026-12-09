@@ -118,6 +118,7 @@ export interface StreamGroundedResult {
  */
 export async function streamGroundedAnswer(input: {
   userId: string;
+  citationUserId?: string;
   question: string;
   chunks: RetrievedChunk[];
   conversation?: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -193,7 +194,7 @@ export async function streamGroundedAnswer(input: {
       : inferSupportingChunkIds(fullText, input.chunks, 5);
   const verification =
     candidateIds.length > 0
-      ? await verifyCitations(candidateIds, input.chunks, input.userId)
+      ? await verifyCitations(candidateIds, input.chunks, input.citationUserId ?? input.userId)
       : { citations: [], rejectedIds: [], unknownIds: [] };
   const { content, citations } = applyVerifiedCitations(fullText, verification.citations);
   const finalContent = sanitizeReadableResponse(content) || NO_EVIDENCE_ANSWER;

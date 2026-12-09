@@ -23,6 +23,7 @@ import { reportsRouter } from './modules/reports/reports.routes';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes';
 import { notificationsRouter } from './modules/notifications/notifications.routes';
 import { adminRouter } from './modules/admin/admin.routes';
+import { publicProjectsRouter } from './modules/public/publicProjects.routes';
 import { openApiDocument } from './openapi';
 import { queueHealth } from './services/queue.service';
 import { storageHealthy } from './services/storage.service';
@@ -114,6 +115,7 @@ export function createApp() {
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
   app.use('/api/auth', authRouter);
+  app.use('/api/public/projects', publicProjectsRouter);
   app.use('/api/documents', documentsRouter);
   app.use('/api/collections', collectionsRouter);
   app.use('/api/tags', tagsRouter);

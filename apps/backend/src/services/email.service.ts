@@ -58,3 +58,22 @@ export async function sendPasswordResetEmail(to: string, token: string): Promise
     html: `<p>Reset your Legal Research Assistant password.</p><p><a href="${link}">Choose a new password</a></p><p>This link expires in 1 hour.</p>`,
   });
 }
+
+export async function sendProjectInviteEmail(input: {
+  to: string;
+  projectName: string;
+  inviterName: string;
+  role: string;
+  token: string;
+}): Promise<{ delivered: boolean }> {
+  const link = appLink(`/share/invite/${encodeURIComponent(input.token)}`);
+  const roleLabel = input.role.charAt(0) + input.role.slice(1).toLowerCase();
+  const safeProject = input.projectName.replace(/[<>&"]/g, '');
+  const safeInviter = input.inviterName.replace(/[<>&"]/g, '');
+  return sendMail({
+    to: input.to,
+    subject: `${safeInviter} invited you to "${safeProject}" on Case Compass`,
+    text: `${input.inviterName} shared the research project "${input.projectName}" with you (${roleLabel} access).\n\nOpen the invitation: ${link}\n\nThis invitation expires in 7 days.`,
+    html: `<p><strong>${safeInviter}</strong> shared the Case Compass research project <strong>${safeProject}</strong> with you (${roleLabel} access).</p><p><a href="${link}">Open shared project invitation</a></p><p>This invitation expires in 7 days.</p>`,
+  });
+}
